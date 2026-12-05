@@ -8,7 +8,7 @@ from validate import elf
 HERE = Path(__file__).resolve().parent
 
 def main():
-    manifest = json.loads((HERE/'autostart/manifest.json').read_text())
+    manifest = json.loads((HERE/'autostart/manifest.json').read_text(encoding='utf-8'))
     for name, digest in manifest['files'].items():
         if hashlib.sha256((HERE/name).read_bytes()).hexdigest() != digest:
             raise SystemExit('Bundle checksum mismatch: '+name)

@@ -45,42 +45,84 @@ running media processes: test it while parked and keep the rollback command hand
 
 ## Requirements
 
-- macOS with Python **3.10+**, Git, OpenSSH and an ENET Ethernet connection.
-  The host tools use macOS ENET interface detection. Native Windows execution
-  is not provided; Linux has not been validated.
-- Original NBT with **SSH already opened**, its root password, and a verified
-  SSH host key. SSH unlocking, passwords and feature/license activation tools
-  are not included.
-- The head unit at `169.254.199.99:22`, the address used by the supplied transport.
-  A different address requires a coordinated change to `run.py` and
-  `enet_transport.py`; changing only the SSH target is insufficient.
-- An iPhone paired to BMW by Bluetooth. Select Bluetooth and play ordinary
-  music first so the media library is loaded. A USB connection to the phone is
-  **not** needed for the normal test.
+- **Windows 10/11 or macOS**, Python **3.10+** (3.12 recommended) and ENET.
+  On Windows use 64-bit x64 Python. Windows ARM can run x64 Python through
+  emulation; native Windows ARM Python is not validated in this release.
+- Original NBT with **SSH already opened** and its root password. SSH unlocking,
+  passwords and activation tools are not included.
+- The default address is `169.254.199.99:22`. Change the target, port or local
+  ENET source IP through the menu or `config`, without editing source files.
+- An iPhone paired to BMW by Bluetooth. Select Bluetooth and play ordinary music
+  before testing so the media library is loaded. A phone-to-computer USB cable
+  is not needed for the normal test.
 
-The compiled QNX helpers are included. Installing QNX SDP or compiling on the
-head unit is not required for use.
+System OpenSSH, Bash, WSL and QNX SDK are not needed to use the utility. Built QNX
+helpers are included. Windows and macOS use the same Python SSH client, binary
+transfers and verification logic.
 
-## 1. Download and prepare the Mac
+## 1. Download and open the menu
 
-```bash
+Download and extract **Code → Download ZIP**, or clone:
+
+```text
 git clone https://github.com/TimurMakeev/bmw-nbt-bluetooth-audio-fix.git
 cd bmw-nbt-bluetooth-audio-fix
-./setup.sh
 ```
 
-If your `python3` is older, select an installed newer version, for example
-`PYTHON=python3.12 ./setup.sh`.
+**Windows:** run `start.cmd`, or open a terminal in the folder:
 
+```text
+py -3 bootstrap.py
+```
 
-Setup creates `.venv`, installs the LZO decoder used to read the compressed
-media executable, and checks the package. It does not connect to the car.
+**macOS:** run `start.command`, or use:
+
+```bash
+python3 bootstrap.py
+```
+
+Select a newer installed interpreter explicitly when needed, for example
+`python3.12 bootstrap.py`. First launch creates `.venv`, installs dependencies and
+verifies the package; subsequent launches open the Russian-language menu.
+Internet is needed for initial setup, not for later vehicle operations.
+
+| Menu item | Action |
+| --- | --- |
+| 1 | Check Python, package integrity and local ENET interfaces without SSH login |
+| 2 | Verify and save the head unit's SSH key |
+| 3 | Check compatibility without applying the patch |
+| 4 | Run the voice-message RAM test |
+| 5 | Read status, process list and autostart logs |
+| 6 | Roll back the temporary patch |
+| 7–8 | Install or disable autostart |
+| 9–10 | Download diagnostic logs or original media modules |
+| 11 | Prepare an autostart package locally from a successful test |
+| 12 | Configure target address, port, user and local ENET source IP |
+
+Selecting an action runs it. Autostart installation still requires a successful
+test. Item 0 or closing the menu does not undo an active patch. Each new SSH
+connection asks for the password without echoing or saving it.
+
+All actions are also available as commands. Below, `python` means your Python
+3.10+ command: typically `python3` on macOS or `py -3` on Windows. For example:
+
+```text
+python bootstrap.py doctor
+python bootstrap.py config --host 169.254.199.99 --port 22
+python bootstrap.py config --source-ip 169.254.10.20
+python bootstrap.py config --source-ip auto
+```
+
+`169.254.10.20` is an example of the **computer's** ENET address, not the NBT
+address. Use your actual adapter IP from diagnostics. If multiple candidates
+exist, the utility requires an explicit source IP instead of guessing. Settings
+are stored in `.local/config.json`; passwords are not stored there.
 
 Connect ENET, switch the vehicle on while parked and open NBT SSH using your
 existing method. Then register its SSH key:
 
 ```bash
-./pair.command
+python bootstrap.py pair
 ```
 
 Check the fingerprint shown by SSH before accepting it. Enter the NBT password
@@ -92,7 +134,7 @@ the saved key. A changed key is refused; do not blindly delete it to silence an 
 Select Bluetooth on NBT and confirm that ordinary music is audible:
 
 ```bash
-./run.command --check-only
+python bootstrap.py check
 ```
 
 This downloads your own modules, builds a plan, uploads the helper into RAM,
@@ -107,7 +149,7 @@ status instead of starting another copy.
 ## 3. Run the temporary RAM test
 
 ```bash
-./run.command
+python bootstrap.py test
 ```
 
 Follow the terminal prompts:
@@ -121,9 +163,9 @@ Follow the terminal prompts:
    that a second message, Reels and normal music work. Type your observation
    when prompted; it is saved locally.
 
-To omit the baseline, use `./run.command --skip-baseline`. The 60-second
+To omit the baseline, use `python bootstrap.py test --skip-baseline`. The 60-second
 recordings are diagnostic windows, **not the patch lifetime**. The patch stays
-active after the command finishes or the Mac disconnects, until rollback,
+active after the command finishes or the computer disconnects, until rollback,
 media process exit or NBT restart. No autostart is installed by this command.
 
 Successful application includes:
@@ -134,13 +176,13 @@ APPLY libNmeAvrcp.so bytes=88 OK
 PATCH_ACTIVE_UNTIL_MANUAL_ROLLBACK
 ```
 
-Some inherited diagnostics are in Russian; the interactive test prompts and
-the log markers above can be followed using this guide.
+The menu and test prompts are in Russian. The numbered menu table, test steps
+and English log markers above can be followed using this guide.
 
 ### Undo the temporary test
 
 ```bash
-./rollback.command
+python bootstrap.py rollback
 ```
 
 The command requests a stop and independently verifies the original bytes.
@@ -165,7 +207,7 @@ survive restart on the tested unit. The installer does not perform coding.
 From the same local checkout that contains the successful test:
 
 ```bash
-./install-autostart.command
+python bootstrap.py autostart install
 ```
 
 Running this command means you have judged the audible test successful.
@@ -177,7 +219,7 @@ The installer does not restart NBT. After a normal NBT restart, reopen SSH,
 select Bluetooth, play music and check:
 
 ```bash
-./status-autostart.command
+python bootstrap.py status
 ```
 
 Look for `FACTORY_ENTER`, `BASE_CONSTRUCTED`, `BOOT_SPAWNED`, `SELFTEST_OK`,
@@ -198,7 +240,7 @@ Reconnect ENET and open SSH. Select Bluetooth so that the original code can
 be checked, then run:
 
 ```bash
-./disable-autostart.command
+python bootstrap.py autostart disable
 ```
 
 Success is reported as:
@@ -214,13 +256,13 @@ future startup was disabled but the current memory check was not confirmed —
 do not describe that result as a fully verified rollback.
 
 There is no automatic update/re-enable command in this release. A retained
-installation is deliberately not overwritten by `install-autostart.command`.
+installation is deliberately not overwritten by `autostart install`.
 
 ## Files, coding and troubleshooting
 
 | Situation | What to check |
 | --- | --- |
-| SSH timeout; E-Sys sees the car | Ethernet must be available to macOS, not exclusively attached to a Windows VM. Check ENET and whether SSH is open. |
+| SSH timeout; E-Sys sees the car | ENET must be available to the OS running the utility. For a VM, check adapter assignment/bridging and whether NBT SSH is open. |
 | Missing media module | Select Bluetooth and play normal music before running the preflight. |
 | Pattern not found / ambiguous | This firmware's code is not recognized. No full patch is applied. |
 | `PACKAGE_REFUSED` / `FIRMWARE_REFUSED` | Installed files or vehicle firmware differ from the captured package. Investigate; do not bypass the guard. |

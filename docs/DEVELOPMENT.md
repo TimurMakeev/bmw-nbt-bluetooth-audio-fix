@@ -7,14 +7,15 @@ Use Python 3.10+ and run these from the repository root:
 ```bash
 ./setup.sh
 .venv/bin/python -m pip install -r requirements-dev.txt
-.venv/bin/python -m unittest test_compatibility test_runner test_execution
+.venv/bin/python -m unittest test_host test_ssh_transport test_compatibility test_runner test_execution
 .venv/bin/python -m unittest discover -s autostart -p 'test_*.py'
 .venv/bin/python verify_bundle.py
 ```
 
 If the default `python3` is older, select an installed newer interpreter, for
 example `PYTHON=python3.12 ./setup.sh`. Tests use synthetic ELF files and mocked
-services, never a vehicle. Unicorn executes the small instruction fragments
+services and a real loopback SSH server, never a vehicle. On Windows, use
+`.venv/Scripts/python.exe` instead of `.venv/bin/python`. Unicorn executes the small instruction fragments
 in an emulated x86 CPU. The shell tests rewrite all on-unit paths into temporary
 local directories before exercising install, boot and disable.
 
@@ -23,6 +24,36 @@ audio state/flags/speed, preserved stack and raw status, recovery after a lost S
 response, partial installation, ownership refusal, checksum refusal, delayed
 Bluetooth availability and disable during startup. They do not emulate QNX
 procfs, HMI loading, Bluetooth transport or audible sound.
+
+## Cross-platform host transport
+
+`nbt.py` provides a Russian menu and subcommands. `bootstrap.py` creates the local
+Python environment; `start.cmd` and `start.command` are thin launchers. The legacy
+macOS `.command` entry points remain available.
+
+`ssh_transport.py` uses [Paramiko Transport](https://docs.paramiko.org/en/stable/api/transport.html)
+with a source-bound TCP socket, verified host keys and password authentication.
+It drains stdout and stderr while sending input to avoid SSH-window deadlocks;
+see the [channel flow-control documentation](https://docs.paramiko.org/en/stable/api/channel.html).
+No SFTP subsystem or local OpenSSH multiplexing is required. A watchdog bounds
+an unacknowledged exec request as well as a command that never exits. Passwords
+are requested only after key verification and are never saved in config or logs.
+
+`host.py` implements POSIX cksum in Python and discovers ENET via macOS system
+interfaces or Windows PowerShell. Configured host/port/source IP reach the actual
+socket. Multiple candidate interfaces require explicit selection. Text plans use
+UTF-8/LF, and `.gitattributes` preserves payload bytes on Windows checkouts.
+
+The GitHub workflow tests Windows, macOS and Linux, including a real localhost
+SSH server restricted to RSA/SHA-1, DH group 1 and AES-CBC to exercise original
+NBT compatibility. Tests include binary transfers larger than the SSH window,
+large concurrent stderr, changed/unknown keys, timeouts and wrong-OS refusal.
+The QNX shell simulations are skipped on Windows and run on macOS/Linux; actual
+installation scripts execute on the head unit, not in the host Windows shell.
+The workflow also tests fresh bootstrap setup and native Windows/macOS launchers.
+
+These host changes do not change the bundled native patch or HMI plugin. Actual
+vehicle operation with the new Python transport still needs an ENET/SSH test.
 
 ## QNX binaries
 

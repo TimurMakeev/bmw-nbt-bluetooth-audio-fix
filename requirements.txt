@@ -1,1 +1,2 @@
 lzokay==2.1.0
+paramiko==4.0.0

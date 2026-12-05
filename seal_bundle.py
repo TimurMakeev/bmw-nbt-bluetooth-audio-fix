@@ -9,7 +9,8 @@ HERE = Path(__file__).resolve().parent
 def main():
     # Explicit file allowlist prevents local vehicle files from entering the manifest.
     names = '''ram_patch.c ram_patch.experimental audio_payload.h status_trace.c
-status_trace.experimental run.py prepare.py enet_transport.py validate.py
+status_trace.experimental run.py prepare.py validate.py
+host.py ssh_transport.py nbt.py bootstrap.py requirements.txt
 ssh_setup.py run.command rollback.command install-autostart.command
 disable-autostart.command status-autostart.command pair.command
 autostart/boot.sh autostart/boot_plugin.cpp autostart/libNbtBtAudioPatch.so
@@ -19,12 +20,12 @@ autostart/NbtBtAudioPatch_ALL_Images.zip autostart/NbtBtAudioPatch_ALL_Texts.zip
 autostart/manage.py autostart/remote_install.sh autostart/remote_disable.sh'''.split()
     digest = lambda n: hashlib.sha256((HERE/n).read_bytes()).hexdigest()
     payload = {n: digest(n) for n in ('ram_patch.experimental', 'status_trace.experimental')}
-    (HERE/'payload-sha256.json').write_text(json.dumps(payload, indent=2)+'\n')
+    (HERE/'payload-sha256.json').write_text(json.dumps(payload, indent=2)+'\n', encoding='utf-8', newline='\n')
     names.append('payload-sha256.json')
     manifest = dict(schema=1, files={n: digest(n) for n in sorted(names)},
                     compatibility='Instruction signatures and live process checks, no firmware version allowlist',
                     vehicle_validation='See docs/VALIDATION.md; a new vehicle must pass its own test')
-    (HERE/'autostart/manifest.json').write_text(json.dumps(manifest, indent=2)+'\n')
+    (HERE/'autostart/manifest.json').write_text(json.dumps(manifest, indent=2)+'\n', encoding='utf-8', newline='\n')
     print('Bundle sealed locally. This does not certify vehicle compatibility.')
 
 if __name__ == '__main__':

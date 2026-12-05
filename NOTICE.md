@@ -20,7 +20,7 @@ complete BMW firmware images, BMW/Cinemo/QNX runtime libraries, SDK headers,
 vehicle dumps, SSH credentials, license activators or SSH-unlocking software.
 The executables dynamically use libraries already present on the head unit.
 
-lzokay and Unicorn are separately installed development/runtime dependencies;
+lzokay, Paramiko and Unicorn are separately installed development/runtime dependencies;
 their upstream licenses apply. They are not vendored here.
 
 BMW and iDrive are trademarks of BMW AG. QNX and other product names belong to

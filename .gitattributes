@@ -1,0 +1,6 @@
+* text=auto eol=lf
+*.experimental binary
+*.so binary
+*.zip binary
+autostart/fs_util binary
+autostart/loader_check binary

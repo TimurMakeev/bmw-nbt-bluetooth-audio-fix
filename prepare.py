@@ -215,8 +215,8 @@ def unpack(data):
 def write_plan(records, folder):
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
-    (folder/'plan.json').write_text(json.dumps(records, ensure_ascii=False, indent=2)+'\n')
+    (folder/'plan.json').write_text(json.dumps(records, ensure_ascii=False, indent=2)+'\n', encoding='utf-8', newline='\n')
     lines = ['NBT_RAM_PATCH_V2']
     for r in records:
         lines.append(f"{r['module']} {r['va']:x} {r['index']} {r['replacement']} {r['context']}")
-    (folder/'plan.txt').write_text('\n'.join(lines)+'\n')
+    (folder/'plan.txt').write_text('\n'.join(lines)+'\n', encoding='utf-8', newline='\n')

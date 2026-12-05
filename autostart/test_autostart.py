@@ -15,6 +15,7 @@ HERE=Path(__file__).resolve().parent
 P=manage.P
 D=manage.D
 
+@unittest.skipIf(os.name == 'nt', 'QNX shell scripts are exercised on macOS/Linux')
 class ShellTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory()
