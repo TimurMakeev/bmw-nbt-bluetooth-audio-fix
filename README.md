@@ -1,67 +1,66 @@
 # BMW NBT Bluetooth Audio Fix
 
-[Русский — руководство](README.ru.md) · **English guide**
+**Руководство на русском** · [English guide](README.en.md)
 
-A reversible RAM patch for **original BMW NBT (QNX, x86)** to address silent
-iPhone voice messages / short videos and the unwanted playback request about
-10 seconds after a PAUSED notification. No SWFL flashing or replacement of
-BMW media binaries is involved. Optional autostart installs this project's own
-files in the writable HMI data directory.
+Обратимый патч оперативной памяти **обычной BMW NBT — QNX, x86**. Он предназначен
+для устранения тишины в голосовых сообщениях и коротких видео с iPhone, а также
+лишней команды воспроизведения примерно через 10 секунд после статуса PAUSED.
+Перепрошивка SWFL и замена штатных медиабиблиотек не требуются. Необязательный
+автозапуск устанавливает собственные файлы проекта в доступный для записи каталог HMI.
 
-## Compatibility comes from the code, not a version number
+## Совместимость определяется кодом, а не номером прошивки
 
-There is **no firmware version or whole-file hash allowlist**. The planner reads
-the two modules from your own NBT and looks for the reviewed instruction patterns.
-It also verifies the timer name, its callback/vtable links, the 10,000 ms PAUSED
-timer setup and the `RequestPlay` destination. The native helper independently
-checks the actual process, original bytes and permitted replacement before writing.
+**Списка разрешённых версий или хешей прошивки нет.** Скрипт читает два модуля
+с вашей NBT и ищет проверенные последовательности инструкций. Для таймера
+дополнительно проверяются имя, связи обработчика и таблиц виртуальных функций,
+запуск на 10 000 мс после PAUSED и переход именно в `RequestPlay`. Нативный
+модуль отдельно проверяет процесс, исходные байты и допустимую замену перед записью.
 
-This does **not** mean every NBT firmware is supported. If the code differs, is
-missing or ambiguous, the full patch is refused. NBT EVO/ARM, CIC and MGU are
-outside this project.
+Это **не означает поддержку всех прошивок**. Если код отличается, отсутствует
+или найден неоднозначно, полный патч не применяется. NBT EVO/ARM, CIC и MGU
+этим проектом не поддерживаются.
 
-| Firmware sample | Audio pattern | Timer pattern | Evidence |
+| Образец прошивки | Аудиоблок | Обработчик таймера | Проверка |
 | --- | --- | --- | --- |
-| Original NBT `002.009.067` | Found | Found | Offline analysis |
-| Original NBT `002.017.007`, B114 | Found | Found | Original patch and autostart tested on one vehicle |
-| Original NBT `002.049.003` | Found at a different address | Not found | Full patch refused; different timer logic needs investigation |
+| Обычная NBT `002.009.067` | Найден | Найден | Анализ файлов без автомобиля |
+| Обычная NBT `002.017.007`, B114 | Найден | Найден | Исходный патч и автозапуск проверены на одной машине |
+| Обычная NBT `002.049.003` | Найден по другому адресу | Не найден | Полный патч отклоняется; таймер требует отдельного исследования |
 
-The public helper adds support for a relocated, identical audio block. That
-generalization is tested offline; this newly built helper has not yet been
-tested on a vehicle. See [validation and limitations](docs/VALIDATION.md).
+В публичном модуле добавлена поддержка того же аудиоблока по другому адресу.
+Это обобщение проверено без машины; новая сборка ещё не проходила автомобильный
+тест. Подробности: [что проверено и ограничения](docs/VALIDATION.md).
 
-## What changes
+## Что делает патч
 
-1. In `libNmeAvrcp.so`, PAUSED is treated locally as PLAYING with speed 1000,
-   keeping the audio path active and skipping the associated flush. The raw
-   device status is preserved; other states keep their original handling.
-2. In `NBTMediaMainApp`, the recognized `PlayStateMonitor` callback returns
-   instead of tail-calling `RequestPlay`. Other paths to `RequestPlay` remain.
+1. В `libNmeAvrcp.so` статус PAUSED локально обрабатывается как PLAYING со
+   скоростью 1000: аудиоканал остаётся активным, связанный сброс буфера пропускается.
+   Исходный статус устройства сохраняется; обработка остальных состояний остаётся прежней.
+2. В `NBTMediaMainApp` найденный обработчик `PlayStateMonitor` завершается,
+   вместо того чтобы переходить в `RequestPlay`. Другие вызовы `RequestPlay` сохраняются.
 
-The patch itself sends **no Play or Pause command** to the phone. It has no
-120-second limit. A guardian requests/restores the original bytes on normal
-rollback and covered failure paths. This is an experimental modification of
-running media processes: test it while parked and keep the rollback command handy.
+Сам патч **не отправляет iPhone команды Play или Pause**. Ограничения в 120 секунд
+нет. Сторожевой процесс возвращает исходные байты при обычном откате и предусмотренных
+сбоях. Это экспериментальное изменение работающих медиапроцессов: проверяйте
+на стоящей машине и держите под рукой команду отката.
 
-## Requirements
+## Что потребуется
 
-- macOS with Python **3.10+**, Git, OpenSSH and an ENET Ethernet connection.
-  The host tools use macOS ENET interface detection. Native Windows execution
-  is not provided; Linux has not been validated.
-- Original NBT with **SSH already opened**, its root password, and a verified
-  SSH host key. SSH unlocking, passwords and feature/license activation tools
-  are not included.
-- The head unit at `169.254.199.99:22`, the address used by the supplied transport.
-  A different address requires a coordinated change to `run.py` and
-  `enet_transport.py`; changing only the SSH target is insufficient.
-- An iPhone paired to BMW by Bluetooth. Select Bluetooth and play ordinary
-  music first so the media library is loaded. A USB connection to the phone is
-  **not** needed for the normal test.
+- macOS, Python **3.10+**, Git, OpenSSH и подключение ENET через Ethernet.
+  Автоопределение интерфейса рассчитано на macOS. Запуск непосредственно
+  в Windows не предусмотрен; Linux не проверялся.
+- Обычная NBT с **уже открытым SSH**, её пароль root и проверенный ключ SSH.
+  Разблокировка SSH, пароли и программы активации в комплект не входят.
+- Адрес ГУ `169.254.199.99`, порт `22`: на него настроен транспорт. Для другого
+  адреса нужно согласованно изменить `run.py` и `enet_transport.py` — одной
+  замены адреса в SSH недостаточно.
+- iPhone, подключённый к BMW по Bluetooth. Перед запуском выберите Bluetooth
+  на NBT и включите обычную музыку, чтобы загрузилась медиабиблиотека.
+  Подключать телефон к Mac кабелем для обычного теста **не нужно**.
 
-The compiled QNX helpers are included. Installing QNX SDP or compiling on the
-head unit is not required for use.
+Готовые QNX-модули включены в репозиторий. Для использования не требуется
+устанавливать QNX SDP или собирать код на головном устройстве.
 
-## 1. Download and prepare the Mac
+## 1. Скачать и подготовить Mac
 
 ```bash
 git clone https://github.com/TimurMakeev/bmw-nbt-bluetooth-audio-fix.git
@@ -69,64 +68,64 @@ cd bmw-nbt-bluetooth-audio-fix
 ./setup.sh
 ```
 
-If your `python3` is older, select an installed newer version, for example
-`PYTHON=python3.12 ./setup.sh`.
+Если `python3` указывает на старую версию, выберите установленный новый Python,
+например: `PYTHON=python3.12 ./setup.sh`.
 
 
-Setup creates `.venv`, installs the LZO decoder used to read the compressed
-media executable, and checks the package. It does not connect to the car.
+Установка создаёт `.venv`, устанавливает LZO-декодер для чтения сжатого
+медиаисполняемого файла и проверяет комплект. Подключения к машине на этом шаге нет.
 
-Connect ENET, switch the vehicle on while parked and open NBT SSH using your
-existing method. Then register its SSH key:
+Подключите ENET, включите автомобиль на стоянке и откройте SSH NBT своим
+обычным способом. Затем сохраните ключ SSH:
 
 ```bash
 ./pair.command
 ```
 
-Check the fingerprint shown by SSH before accepting it. Enter the NBT password
-when SSH asks; it is not saved by these scripts. Subsequent connections require
-the saved key. A changed key is refused; do not blindly delete it to silence an error.
+Проверьте показанный SSH отпечаток ключа перед его принятием. Пароль NBT вводится
+по запросу SSH и скриптами не сохраняется. Дальнейшие подключения требуют сохранённый
+ключ. При его изменении подключение отклоняется; не удаляйте ключ вслепую ради обхода ошибки.
 
-## 2. Check compatibility without patching media processes
+## 2. Проверить совместимость без патча медиапроцессов
 
-Select Bluetooth on NBT and confirm that ordinary music is audible:
+Выберите Bluetooth на NBT и убедитесь, что обычная музыка слышна:
 
 ```bash
 ./run.command --check-only
 ```
 
-This downloads your own modules, builds a plan, uploads the helper into RAM,
-runs a write/rollback self-test on an isolated child process and checks the
-live media code. It makes no patch to media processes and installs no autostart.
+Скрипт скачает модули именно вашей NBT, подготовит план, загрузит помощник в RAM,
+проверит запись и откат на отдельном дочернем процессе и сверит код работающих
+медиапроцессов. Патч к ним не применяется, автозапуск не устанавливается.
 
-If a pattern is missing, a checksum differs or a self-test fails, stop and inspect
-the local logs. Do not remove the checks or force offsets from another firmware.
-An already active patch makes the original-byte preflight fail; use autostart
-status instead of starting another copy.
+Если код не распознан, контрольная сумма не совпала или самопроверка не прошла,
+изучите сохранённые журналы. Не отключайте проверки и не подставляйте адреса
+от другой прошивки. При уже активном патче проверка исходных байтов не пройдёт:
+для установленного автозапуска используйте команду статуса, а не второй запуск.
 
-## 3. Run the temporary RAM test
+## 3. Проверить временный патч в RAM
 
 ```bash
 ./run.command
 ```
 
-Follow the terminal prompts:
+Дальше следуйте подсказкам терминала:
 
-1. Prepare a voice message longer than 30 seconds. Press Enter to record a
-   60-second baseline, then play the message.
-2. Rewind and pause it. Press Enter to apply the two-part patch.
-3. Switch **radio → Bluetooth**. Press Enter to start the second recording,
-   then play the same message.
-4. Check that the entire message is audible, that it passes 10 seconds, and
-   that a second message, Reels and normal music work. Type your observation
-   when prompted; it is saved locally.
+1. Подготовьте голосовое длиннее 30 секунд. Нажмите Enter для исходной записи
+   длительностью 60 секунд, затем включите голосовое.
+2. Верните сообщение в начало и поставьте на паузу. Нажмите Enter для применения патча.
+3. Переключите источник **радио → Bluetooth**. Нажмите Enter для второй записи,
+   затем включите то же сообщение.
+4. Проверьте, что сообщение слышно целиком и оно проходит отметку 10 секунд.
+   Проверьте второе сообщение, Reels и обычную музыку. По запросу введите
+   наблюдения — они сохранятся локально.
 
-To omit the baseline, use `./run.command --skip-baseline`. The 60-second
-recordings are diagnostic windows, **not the patch lifetime**. The patch stays
-active after the command finishes or the Mac disconnects, until rollback,
-media process exit or NBT restart. No autostart is installed by this command.
+Исходную запись можно пропустить командой `./run.command --skip-baseline`.
+60 секунд — длительность записи, **не срок работы патча**. Он продолжит работать
+после завершения команды или отключения Mac, пока не выполнен откат, не завершился
+медиапроцесс или не перезапустилась NBT. Эта команда не устанавливает автозапуск.
 
-Successful application includes:
+Признаки успешного применения:
 
 ```text
 APPLY NBTMediaMainApp bytes=1 OK
@@ -134,24 +133,24 @@ APPLY libNmeAvrcp.so bytes=88 OK
 PATCH_ACTIVE_UNTIL_MANUAL_ROLLBACK
 ```
 
-Some inherited diagnostics are in Russian; the interactive test prompts and
-the log markers above can be followed using this guide.
+Подсказки теста переведены на английский для общего комплекта; часть диагностических
+сообщений остаётся на русском.
 
-### Undo the temporary test
+### Отменить временный тест
 
 ```bash
 ./rollback.command
 ```
 
-The command requests a stop and independently verifies the original bytes.
-Keep the `.local` directory: it contains the recovery plan. After rollback,
-switch radio → Bluetooth again. Closing Terminal does **not** roll back a
-started patch. If autostart was installed, use the disable command below instead.
+Команда запросит остановку и независимо проверит возврат исходных байтов.
+Сохраните каталог `.local`: в нём находится план восстановления. После отката
+ещё раз переключите радио → Bluetooth. Закрытие терминала **не отменяет** уже
+запущенный патч. Если установлен автозапуск, используйте команду отключения ниже.
 
-## 4. Install autostart only after a successful audible test
+## 4. Установить автозапуск после успешного теста со звуком
 
-For the HMI plugin to load, use your coding tool to set these FDL parameters
-under **HU_NBT → 3000 HMI** to `aktiv`:
+Для загрузки плагина HMI закодируйте три FDL-параметра в
+**HU_NBT → 3000 HMI** в значение `aktiv`:
 
 ```text
 A4A               = aktiv
@@ -159,89 +158,88 @@ REMOTE_HMI        = aktiv
 A4A_REMOTE_APPS   = aktiv
 ```
 
-Use actual persistent FDL coding. Cached `sysetshell setc/store` changes did not
-survive restart on the tested unit. The installer does not perform coding.
+Нужно именно постоянное FDL-кодирование. Изменения через `sysetshell setc/store`
+на проверенной NBT оставались в кеше и не переживали перезапуск. Установщик
+сам ничего не кодирует.
 
-From the same local checkout that contains the successful test:
+В той же локальной копии репозитория, где сохранён успешный тест, выполните:
 
 ```bash
 ./install-autostart.command
 ```
 
-Running this command means you have judged the audible test successful.
-It checks the test records, helper checksum and current vehicle modules,
-performs an isolated plugin linkage check, then installs its own package.
-The `enabled` marker is created last. An existing installation is not overwritten.
+Запуск этой команды означает, что вы признали тест со звуком успешным. Скрипт
+проверит материалы теста, хеш помощника и текущие модули машины, выполнит
+изолированную проверку загрузки плагина, затем установит собственный комплект.
+Разрешающий файл `enabled` создаётся последним. Существующая установка не перезаписывается.
 
-The installer does not restart NBT. After a normal NBT restart, reopen SSH,
-select Bluetooth, play music and check:
+Установщик не перезапускает NBT. После обычного перезапуска NBT вновь откройте SSH,
+выберите Bluetooth, включите музыку и выполните:
 
 ```bash
 ./status-autostart.command
 ```
 
-Look for `FACTORY_ENTER`, `BASE_CONSTRUCTED`, `BOOT_SPAWNED`, `SELFTEST_OK`,
-both `APPLY ... OK` lines and `PATCH_ACTIVE_UNTIL_MANUAL_ROLLBACK`, without a
-later restore/failure. `WAITING_FOR_MEDIA` means the script is waiting for the
-original media code to become available. Test a long voice message again.
+В журналах должны быть `FACTORY_ENTER`, `BASE_CONSTRUCTED`, `BOOT_SPAWNED`,
+`SELFTEST_OK`, обе строки `APPLY ... OK` и `PATCH_ACTIVE_UNTIL_MANUAL_ROLLBACK`,
+без последующего отката или ошибки. `WAITING_FOR_MEDIA` означает ожидание
+доступности исходного медиакода. Повторно проверьте длинное голосовое.
 
-After installation, the head unit starts the patch itself; the laptop and an
-open SSH service are not required for subsequent startup. Applying the patch
-may take a few seconds after Bluetooth becomes available. The boot script
-checks the installed package and the exact vehicle files captured at install,
-then performs at most one apply attempt per NBT boot. It does not automatically
-reapply after a media process crash within the same boot.
+После установки NBT запускает патч сама: ноутбук и открытый SSH для следующих
+загрузок не нужны. После появления Bluetooth применение может занять несколько
+секунд. При загрузке проверяются пакет и точные файлы машины, сохранённые при
+установке, затем выполняется не больше одной попытки применения за загрузку NBT.
+После сбоя медиапроцесса в рамках той же загрузки повторного автоматического применения нет.
 
-## 5. Disable autostart and undo the live patch
+## 5. Отключить автозапуск и отменить действующий патч
 
-Reconnect ENET and open SSH. Select Bluetooth so that the original code can
-be checked, then run:
+Подключите ENET и откройте SSH. Выберите Bluetooth, чтобы код был доступен
+для проверки, затем выполните:
 
 ```bash
 ./disable-autostart.command
 ```
 
-Success is reported as:
+Подтверждённое завершение:
 
 ```text
 DISABLED_AND_ORIGINAL_MEMORY_VERIFIED
 ```
 
-It removes the enable marker, disables the plugin manifest, requests rollback
-and verifies the original memory. Inert package files are retained for diagnosis;
-the three FDL settings are not changed. `DISABLED_BUT_MEMORY_CHECK_FAILED` means
-future startup was disabled but the current memory check was not confirmed —
-do not describe that result as a fully verified rollback.
+Команда удаляет разрешение автозапуска, отключает манифест плагина, запрашивает
+откат и проверяет исходную память. Неактивные файлы остаются для диагностики;
+три FDL-параметра не изменяются. Если получено `DISABLED_BUT_MEMORY_CHECK_FAILED`,
+будущие старты отключены, но проверка текущей памяти не подтверждена — это нельзя
+считать полностью проверенным откатом.
 
-There is no automatic update/re-enable command in this release. A retained
-installation is deliberately not overwritten by `install-autostart.command`.
+Автоматического обновления или повторного включения в этом выпуске нет.
+`install-autostart.command` намеренно не перезаписывает оставшийся комплект.
 
-## Files, coding and troubleshooting
+## Файлы, кодирование и возможные ошибки
 
-| Situation | What to check |
+| Ситуация | Что проверить |
 | --- | --- |
-| SSH timeout; E-Sys sees the car | Ethernet must be available to macOS, not exclusively attached to a Windows VM. Check ENET and whether SSH is open. |
-| Missing media module | Select Bluetooth and play normal music before running the preflight. |
-| Pattern not found / ambiguous | This firmware's code is not recognized. No full patch is applied. |
-| `PACKAGE_REFUSED` / `FIRMWARE_REFUSED` | Installed files or vehicle firmware differ from the captured package. Investigate; do not bypass the guard. |
-| Works manually, not after restart | Check the three persistent FDL settings and the plugin/boot logs. |
-| After FDL/VO coding | Package files may remain, but coding can reset the three settings and prevent plugin loading. Check them again. |
-| After a firmware update | The old installation is expected to refuse changed modules. A fresh compatibility analysis and test are required. |
+| SSH не отвечает, хотя E-Sys видит машину | Ethernet должен быть доступен macOS, а не только виртуальной Windows. Проверьте ENET и открытый SSH. |
+| Медиамодуль не найден | Выберите Bluetooth и запустите обычную музыку перед проверкой. |
+| Участок кода не найден или неоднозначен | Код этой прошивки не распознан. Полный патч не применяется. |
+| `PACKAGE_REFUSED` / `FIRMWARE_REFUSED` | Установленные файлы или прошивка отличаются от сохранённого комплекта. Нужно выяснить причину, а не обходить проверку. |
+| Вручную работает, после перезапуска нет | Проверьте три постоянных FDL-параметра и журналы плагина/автозапуска. |
+| После FDL/VO-кодирования | Файлы могут остаться, но три параметра могут сброситься и запретить загрузку плагина. Проверьте их повторно. |
+| После обновления прошивки | Старая установка должна отклонить изменённые модули. Нужны новая проверка совместимости и тест. |
 
-Vehicle downloads, host keys and test logs stay under ignored `.local/`.
-Do not post that whole folder in a public issue. Share only relevant, redacted
-log excerpts. Persistent on-unit paths are:
+Скачанные файлы машины, ключи SSH и журналы хранятся в игнорируемом Git каталоге
+`.local/`. Не прикладывайте его целиком к публичным обращениям: публикуйте только
+нужные фрагменты журналов с удалёнными личными данными. Постоянные каталоги на NBT:
 
 ```text
 /var/opt/hmi/data/rw/NbtBtAudioPatch
 /var/opt/hmi/data/rw/Plugins/NbtBtAudioPatch
 ```
 
-Runtime logs are in `/fs/ram3/nbt-bt-plugin.log` and
-`/fs/ram3/nbt-bt-autostart/`. These are RAM files and disappear after a full reboot.
-The normal test does not capture Bluetooth HCI packets. Optional
-`--capture-iphone` requires a separately configured `pymobiledevice3` environment
-and iPhone logging setup; neither is needed for use.
+Журналы находятся в `/fs/ram3/nbt-bt-plugin.log` и `/fs/ram3/nbt-bt-autostart/`.
+Это RAM: после полного перезапуска они исчезают. Обычный тест не захватывает
+HCI-пакеты Bluetooth. Необязательный `--capture-iphone` требует отдельной настройки
+`pymobiledevice3` и логирования iPhone; для использования патча это не нужно.
 
-Developer build and test instructions: [DEVELOPMENT.md](docs/DEVELOPMENT.md).
-Attribution and noncommercial licensing: [NOTICE.md](NOTICE.md), [LICENSE](LICENSE).
+Для разработчиков: [сборка и тестирование](docs/DEVELOPMENT.md).
+Авторство и некоммерческая лицензия: [NOTICE.md](NOTICE.md), [LICENSE](LICENSE).

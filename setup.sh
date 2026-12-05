@@ -6,4 +6,4 @@ py="${PYTHON:-python3}"
 "$py" -m venv "$here/.venv"
 "$here/.venv/bin/python" -m pip install -r "$here/requirements.txt"
 "$here/.venv/bin/python" "$here/verify_bundle.py"
-echo 'Ready. Read README.md / README.ru.md before connecting to NBT.'
+echo 'Ready. Read README.md (Russian) or README.en.md (English) before connecting to NBT.'
