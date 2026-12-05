@@ -1,0 +1,28 @@
+# Attribution and distribution
+
+Required Notice: Copyright (c) 2026 Timur Makeev and contributors
+
+The host tools and RAM patch logic are distributed under the PolyForm
+Noncommercial License 1.0.0 in [LICENSE](LICENSE).
+
+The HMI plugin ABI declarations were adapted from
+[mbalous/nbt-android-auto](https://github.com/mbalous/nbt-android-auto).
+The plugin's spawn-based launcher, RAM patch, guardian and installation logic
+are specific to this project. Upstream required notices are retained:
+
+Required Notice: Copyright (c) 2026 the NBT Android Auto contributors
+
+Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
+
+This repository includes the project's own QNX executables and a small set of
+instruction signatures needed to identify the patch sites. It does not include
+complete BMW firmware images, BMW/Cinemo/QNX runtime libraries, SDK headers,
+vehicle dumps, SSH credentials, license activators or SSH-unlocking software.
+The executables dynamically use libraries already present on the head unit.
+
+lzokay and Unicorn are separately installed development/runtime dependencies;
+their upstream licenses apply. They are not vendored here.
+
+BMW and iDrive are trademarks of BMW AG. QNX and other product names belong to
+their respective owners. This project is independent and is not endorsed by
+BMW, Harman, Cinemo, Apple or QNX.

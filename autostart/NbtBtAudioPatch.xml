@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Background app: deliberately no entryButton, focus event or visible page.
+     Resource acceptance/factory initialization must be checked on the actual HMI. -->
+<pluginApps>
+  <pluginApp applicationType="Multimedia" applicationWeight="200" text="Bluetooth Audio">
+    <actions/>
+    <models><textIdModel id="3" textId="1" preinst="false"/></models>
+    <events/>
+    <hmiStates><hmiState id="10" textModel="3" text="Bluetooth Audio"><components/></hmiState></hmiStates>
+  </pluginApp>
+</pluginApps>
