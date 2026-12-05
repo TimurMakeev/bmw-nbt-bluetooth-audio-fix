@@ -53,6 +53,25 @@ the identified local code shape, not complete behavioral compatibility.
   links were checked. The public file set was scanned for private paths, vehicle
   identifiers, SSH keys and credentials.
 
+## Cross-platform terminal utility — 2026-12-05
+
+[GitHub Actions run 47535698596](https://github.com/TimurMakeev/bmw-nbt-bluetooth-audio-fix/actions/runs/47535698596)
+passed on Windows, macOS and Linux for the cross-platform host code:
+
+- 38 portable/planner/recovery/SSH tests passed on each operating system.
+- All 24 autostart contract/shell tests passed on macOS and Linux. Windows ran
+  the 7 portable contract tests and intentionally skipped the 17 POSIX shell
+  simulations; those scripts run on QNX in actual use.
+- Fresh dependency installation, package integrity and native `start.cmd` /
+  `start.command` launchers passed, including local network diagnostics.
+- SSH integration tests used an ephemeral localhost server with legacy NBT
+  algorithms, not an actual head unit. Binary transfers, large stderr, unknown
+  and changed keys, command exit status and unacknowledged-request timeout were checked.
+
+No native QNX payload changed for the terminal utility. Its new Python SSH
+transport still needs a vehicle ENET test. CI does not establish audible behavior
+or hardware-network behavior on either host OS.
+
 ## По-русски
 
 На машине проверены исходный патч для `002.017.007`, откат и настоящий автозапуск
