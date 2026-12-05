@@ -40,8 +40,6 @@ jobs:
         run: start.cmd doctor
       - name: macOS launcher and local diagnostics
         if: runner.os == 'macOS'
-        env:
-          PYTHON: python
         run: ./start.command doctor
       - name: Command help
         run: python nbt.py --help
