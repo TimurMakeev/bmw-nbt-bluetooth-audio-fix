@@ -89,6 +89,7 @@ def package(folder,records,out,bundle):
     runtime={
         'owner.txt':OWNER.encode(),'ram_patch':(KIT/'ram_patch.experimental').read_bytes(),
         'fs_util':(HERE/'fs_util').read_bytes(),
+        'supervisor':(HERE/'supervisor').read_bytes(),'autostart.version':b'2\n',
         'boot.sh':(HERE/'boot.sh').read_bytes(),'plan.txt':(out/'plan.txt').read_bytes(),
         'plan.json':(out/'plan.json').read_bytes(),
         'vehicle.cksum':checksums({paths[n]:(folder/n).read_bytes() for n in REMOTE_FILES}),
@@ -132,6 +133,10 @@ def install(session,folder,records,out,bundle):
     (out/'plugin-load.log').write_bytes(probe.stdout+probe.stderr)
     if probe.returncode or b'PLUGIN_LINKAGE_OK_FACTORY_NOT_TESTED' not in probe.stdout:
         raise RuntimeError('Проверка загрузки плагина не пройдена; постоянные файлы ещё не записывались')
+    probe=session.call(shlex.quote(session.remote+'/runtime/supervisor')+' --selftest',timeout=15,check=False)
+    (out/'supervisor-selftest.log').write_bytes(probe.stdout+probe.stderr)
+    if probe.returncode or b'SUPERVISOR_LOCK_EXEC_SELFTEST_OK' not in probe.stdout:
+        raise RuntimeError('Проверка блокировки наблюдателя не пройдена; постоянные файлы не записывались')
     session.upload(HERE/'remote_install.sh','install.sh')
     r=session.call('/bin/sh '+shlex.quote(session.remote+'/install.sh')+' '+shlex.quote(session.remote),timeout=60,check=False)
     (out/'install.log').write_bytes(r.stdout+r.stderr)
@@ -152,6 +157,7 @@ def disable(session,out):
     session.call('umask 077; mkdir '+shlex.quote(session.remote))
     session.upload(KIT/'ram_patch.experimental','ram_patch')
     session.upload(HERE/'fs_util','fs_util')
+    session.upload(HERE/'supervisor','supervisor')
     session.upload(HERE/'remote_disable.sh','disable.sh')
     r=session.call('/bin/sh '+shlex.quote(session.remote+'/disable.sh')+' '+shlex.quote(session.remote+'/ram_patch'),timeout=55,check=False)
     (out/'disable.log').write_bytes(r.stdout+r.stderr)
@@ -163,15 +169,16 @@ def disable(session,out):
 def status(session,out):
     cmd=('for f in '+P+'/owner.txt '+P+'/enabled '+D+'/NbtBtAudioPatch.manifest '+D+'/NbtBtAudioPatch.manifest.disabled; do '
          'if test -f "$f"; then echo "PRESENT $f"; else echo "ABSENT $f"; fi; done; '
-         'for f in /fs/ram3/nbt-bt-plugin.log /fs/ram3/nbt-bt-autostart/boot.log /fs/ram3/nbt-bt-autostart/selftest.log /fs/ram3/nbt-bt-autostart/patch.log /fs/ram3/nbt-bt-autostart/check.log; do '
+         'for f in /fs/ram3/nbt-bt-plugin.log /fs/ram3/nbt-bt-autostart/plugin.log /fs/ram3/nbt-bt-autostart/state /fs/ram3/nbt-bt-autostart/boot.log /fs/ram3/nbt-bt-autostart/selftest.log /fs/ram3/nbt-bt-autostart/patch.log /fs/ram3/nbt-bt-autostart/check.log; do '
          'if test -f "$f"; then echo "$f"; tail -30 "$f"; fi; done')
     cmd += '; echo PROCESS_LIST; pidin arguments'
+    cmd += '; if test -x '+P+'/supervisor; then '+P+'/supervisor --status; fi'
     r=session.call(cmd,check=False);(out/'status.log').write_bytes(r.stdout+r.stderr)
     print(r.stdout.decode(errors='replace'))
 
 def main(argv=None, settings=None):
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('action',choices=['install','disable','status','prepare'])
+    p.add_argument('action',choices=['install','update','disable','status','prepare'])
     p.add_argument('--tested-session',type=Path,help='Папка успешного автомобильного RAM-теста')
     a=p.parse_args(argv);bundle=audit_bundle()
     DATA.mkdir(mode=0o700,exist_ok=True)
@@ -184,6 +191,9 @@ def main(argv=None, settings=None):
         try:
             s.connect()
             if a.action=='install':install(s,folder,records,out,bundle)
+            elif a.action=='update':
+                from autostart.update import update
+                update(s,out,bundle)
             elif a.action=='disable':disable(s,out)
             else:status(s,out)
         finally:

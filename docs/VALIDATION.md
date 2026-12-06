@@ -1,3 +1,34 @@
+# Current status: autostart V2, 2026-12-06
+
+The historical vehicle test below covered one diagnostic reboot, not repeated
+sleep/wake cycles. Subsequent use produced a frozen display and later loss of
+the patch. The specific freeze cause remains unconfirmed. Do not interpret
+that historical test as validation of continuous autostart reliability.
+
+V2 is built for QNX 6.5 x86 and has offline lifecycle, lock ownership, generation,
+rollback-blocking and upgrade transaction tests. The HMI host test deliberately
+blocks spawn, destroys/recreates the app and closes the original DLL handle;
+it verifies callbacks return and the sole worker remains in a pinned image.
+BMW framework calls are mocked there; actual HMI/QNX behavior is not emulated.
+The real QNX lock/exec and loader-pin probes run on the unit before an upgrade.
+Native media writes retain the prior stop/write/restore algorithm and context
+guards. New generation gates and read-only active-context checks do not certify
+sleep/wake behavior. A vehicle test of this release is still required.
+
+Final local verification on macOS: 42 autostart/lifecycle/upgrade tests and 38
+portable/planner/SSH/x86-execution tests passed (80 total). The host lifecycle
+test returned from creation/destruction while its mocked spawn was blocked.
+QNX binaries were rebuilt, ELF dependencies and all libc imports were checked
+against the saved vehicle libc; BMW framework imports remain unchanged.
+The saved `002.017.007` modules produce exactly the installed replacement plan,
+and the updater accepts the actual saved V1 package manifest. Fourteen native
+context/stop/write/restore/guardian functions are unchanged from the baseline.
+Bundle integrity, shell syntax, local manual links and offline bootstrap setup
+passed. This V2 revision has not been run on Windows/Linux CI or on the NBT.
+
+See [the V2 operating notes](AUTOSTART_V2.md). The sections below document
+previous versions and are not test results for V2.
+
 # Validation record / Что проверено
 
 ## Vehicle evidence — original patch

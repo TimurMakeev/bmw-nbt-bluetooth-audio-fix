@@ -8,6 +8,26 @@ iPhone voice messages / short videos and the unwanted playback request about
 BMW media binaries is involved. Optional autostart installs this project's own
 files in the writable HMI data directory.
 
+## Autostart V2 — prepared for vehicle testing
+
+The original release was followed by reports of a frozen display and loss of
+the patch after sleep. The actual freeze cause remains unconfirmed. V2 moves
+launch work out of the HMI callback, supervises media process generations, and
+refuses new writes during an unresolved rollback. Offline tests passed; actual
+NBT sleep/wake testing is still required.
+
+With SSH open and Bluetooth selected, upgrade an existing owned installation:
+
+```bash
+python bootstrap.py autostart update
+```
+
+On macOS, `./update-autostart.command` is equivalent. The updater backs up the
+old package locally and on the unit, verifies rollback, replaces only project
+files, and starts the new supervisor. **A normal NBT restart is required to load
+the new HMI plugin.** The command does not restart the head unit. See the
+[technical notes](docs/AUTOSTART_V2.md) (Russian).
+
 ## Compatibility comes from the code, not a version number
 
 There is **no firmware version or whole-file hash allowlist**. The planner reads
@@ -97,7 +117,8 @@ Internet is needed for initial setup, not for later vehicle operations.
 | 7–8 | Install or disable autostart |
 | 9–10 | Download diagnostic logs or original media modules |
 | 11 | Prepare an autostart package locally from a successful test |
-| 12 | Configure target address, port, user and local ENET source IP |
+| 12 | Upgrade the installed autostart package with a backup |
+| 13 | Configure target address, port, user and local ENET source IP |
 
 Selecting an action runs it. Autostart installation still requires a successful
 test. Item 0 or closing the menu does not undo an active patch. Each new SSH
@@ -222,7 +243,7 @@ select Bluetooth, play music and check:
 python bootstrap.py status
 ```
 
-Look for `FACTORY_ENTER`, `BASE_CONSTRUCTED`, `BOOT_SPAWNED`, `SELFTEST_OK`,
+For V2, look for `AUTOSTART_V2_ENTRY`, `WORKER_ALIVE`, `SELFTEST_OK`,
 both `APPLY ... OK` lines and `PATCH_ACTIVE_UNTIL_MANUAL_ROLLBACK`, without a
 later restore/failure. `WAITING_FOR_MEDIA` means the script is waiting for the
 original media code to become available. Test a long voice message again.
@@ -231,8 +252,10 @@ After installation, the head unit starts the patch itself; the laptop and an
 open SSH service are not required for subsequent startup. Applying the patch
 may take a few seconds after Bluetooth becomes available. The boot script
 checks the installed package and the exact vehicle files captured at install,
-then performs at most one apply attempt per NBT boot. It does not automatically
-reapply after a media process crash within the same boot.
+then waits for stable original instructions and process identities. A clean
+rollback permits a new session. Failed attempts block the same generation;
+unresolved rollback blocks every generation. A fresh PID/start time permits
+rechecking after the prior guard has finished.
 
 ## 5. Disable autostart and undo the live patch
 
@@ -255,8 +278,9 @@ the three FDL settings are not changed. `DISABLED_BUT_MEMORY_CHECK_FAILED` means
 future startup was disabled but the current memory check was not confirmed —
 do not describe that result as a fully verified rollback.
 
-There is no automatic update/re-enable command in this release. A retained
-installation is deliberately not overwritten by `autostart install`.
+`autostart install` does not overwrite an existing installation. Use the explicit
+`autostart update` command to upgrade or re-enable an owned package: it backs up
+the previous files, verifies the original memory and installs the new version.
 
 ## Files, coding and troubleshooting
 

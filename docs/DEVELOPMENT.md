@@ -52,8 +52,9 @@ The QNX shell simulations are skipped on Windows and run on macOS/Linux; actual
 installation scripts execute on the head unit, not in the host Windows shell.
 The workflow also tests fresh bootstrap setup and native Windows/macOS launchers.
 
-These host changes do not change the bundled native patch or HMI plugin. Actual
-vehicle operation with the new Python transport still needs an ENET/SSH test.
+The original terminal-utility release changed only the host transport. Autostart
+V2 also changes the native helper and HMI plugin; see [its validation limits](AUTOSTART_V2.md).
+Actual vehicle operation with the Python transport still needs an ENET/SSH test.
 
 ## QNX binaries
 
@@ -85,7 +86,7 @@ After reviewing/testing a new build, copy only these project payloads:
 
 ```bash
 cp build/ram_patch.experimental build/status_trace.experimental .
-cp build/libNbtBtAudioPatch.so build/loader_check build/fs_util autostart/
+cp build/libNbtBtAudioPatch.so build/loader_check build/fs_util build/supervisor autostart/
 .venv/bin/python seal_bundle.py
 .venv/bin/python verify_bundle.py
 ```

@@ -21,7 +21,7 @@ C
 echo '{ global: pluginAppInfo; local: *; };' > "$stage/exports.map"
 "$cc" -shared -fPIC -nostdlib -Wl,-soname,libAppFramework.A.so "$stage/app-link-only.c" -o "$stage/libAppFramework.A.so"
 "$cxx" -O2 -Wall -Wextra -Werror -D_QNX_SOURCE -I"$NBT_QNX_INCLUDE" -shared -fPIC -fno-exceptions -fno-rtti -nodefaultlibs -Wl,-z,defs -Wl,--version-script,"$stage/exports.map" "$here/autostart/boot_plugin.cpp" -L"$stage" -lAppFramework.A -L"$NBT_QNX_LIBDIR" -lc -lgcc -o "$stage/libNbtBtAudioPatch.so"
-for name in loader_check fs_util; do
+for name in loader_check fs_util supervisor; do
     "$cc" -O2 -Wall -Wextra -Werror -I"$NBT_QNX_INCLUDE" "$here/autostart/$name.c" -L"$NBT_QNX_LIBDIR" -o "$stage/$name"
 done
 echo 'Built into build/. Review/test before replacing the shipped payload and resealing.'

@@ -39,6 +39,7 @@ typedef struct {
 } Patch;
 static volatile sig_atomic_t interrupted;
 static int require_enabled;
+static int identity_only;
 static void on_signal(int s) { interrupted=s; }
 static int stop_requested(void) {
     return access(STOPFILE,F_OK)==0 || (require_enabled && access(ENABLEFILE,F_OK)!=0);
@@ -204,8 +205,23 @@ static int resolve(Patch *p) {
     }
     closedir(dir);
     if(matches!=1) {fprintf(stderr,"%s: expected one live mapping, found %d\n",p->module,matches);return -1;}
-    printf("VERIFIED module=%s pid=%d address=%llx bytes=%u\n",p->module,(int)p->pid,(unsigned long long)p->address,p->length);
+    fprintf(identity_only?stderr:stdout,"VERIFIED module=%s pid=%d address=%llx bytes=%u\n",p->module,(int)p->pid,(unsigned long long)p->address,p->length);
     return 0;
+}
+/* A supervisor must never turn a readiness observation for one generation
+ * into writes to a replacement process that appeared during the selftest. */
+static int generation(Patch *p,int n,const char *expected_path) {
+    char text[512],expected[512];int i,used=0,rc;size_t got;FILE *f;
+    for(i=0;i<n;++i) {
+        rc=snprintf(text+used,sizeof(text)-used,"%s %d %llx %llx\n",p[i].module,(int)p[i].pid,
+            (unsigned long long)p[i].start_time,(unsigned long long)p[i].address);
+        if(rc<0||rc>=(int)sizeof(text)-used)return -1;
+        used+=rc;
+    }
+    if(!expected_path)return fwrite(text,1,used,stdout)==(size_t)used?0:-1;
+    f=fopen(expected_path,"r");if(!f)return -1;
+    got=fread(expected,1,sizeof(expected),f);rc=ferror(f);fclose(f);
+    return !rc&&got==(size_t)used&&!memcmp(text,expected,used)?0:-1;
 }
 static int page_info(Patch *p,procfs_mapinfo *out) {
     procfs_mapinfo *maps;int n=0,count,i,found=0;
@@ -498,7 +514,7 @@ static int daemon_start(const char *logfile) {
     return 0;
 }
 int main(int argc,char **argv) {
-    Patch patches[MAX_PATCHES];int count,i,failed=0,notify=-1,status,restored;pid_t guard;
+    Patch patches[MAX_PATCHES];int count,i,failed=0,notify=-1,status,restored;pid_t guard;unsigned tick=0;
     struct sigaction sa;
     memset(&sa,0,sizeof(sa));sa.sa_handler=on_signal;sigemptyset(&sa.sa_mask);
     sigaction(SIGINT,&sa,NULL);sigaction(SIGTERM,&sa,NULL);sigaction(SIGHUP,&sa,NULL);sigaction(SIGALRM,&sa,NULL);
@@ -511,14 +527,19 @@ int main(int argc,char **argv) {
         if(fd<0) return 2;
         close(fd);puts("STOP_REQUESTED");return 0;
     }
-    if(!((argc==3 && (!strcmp(argv[1],"--check")||!strcmp(argv[1],"--apply")||!strcmp(argv[1],"--apply-enabled")))||
-         (argc==4 && !strcmp(argv[1],"--start")))) {
-        fputs("Usage: ram_patch --selftest | --stop | --check plan | --apply plan | --apply-enabled plan | --start plan log\n",stderr);return 2;
+    if(!((argc==3 && (!strcmp(argv[1],"--check")||!strcmp(argv[1],"--identity")||!strcmp(argv[1],"--apply")||!strcmp(argv[1],"--apply-enabled")))||
+         (argc==4 && (!strcmp(argv[1],"--start")||!strcmp(argv[1],"--apply-enabled-identity"))))) {
+        fputs("Usage: ram_patch --selftest | --stop | --check plan | --identity plan | --apply plan | --apply-enabled plan | --apply-enabled-identity plan identity | --start plan log\n",stderr);return 2;
     }
-    require_enabled=!strcmp(argv[1],"--apply-enabled");
+    require_enabled=!strcmp(argv[1],"--apply-enabled")||!strcmp(argv[1],"--apply-enabled-identity");
+    identity_only=!strcmp(argv[1],"--identity");
     if(require_enabled && access(ENABLEFILE,F_OK)!=0) {puts("AUTOSTART_DISABLED_NO_CHANGES");return 2;}
     count=plan(argv[2],patches);if(count<0) {fputs("INVALID_PLAN\n",stderr);return 2;}
     for(i=0;i<count;++i) if(resolve(&patches[i])) {fputs("PREFLIGHT_FAILED_NO_CHANGES\n",stderr);return 2;}
+    if(identity_only)return generation(patches,count,NULL)?2:0;
+    if(!strcmp(argv[1],"--apply-enabled-identity")&&generation(patches,count,argv[3])) {
+        fputs("GENERATION_CHANGED_NO_WRITES\n",stderr);return 2;
+    }
     if(!strcmp(argv[1],"--check")) {puts("CHECK_OK_NO_CHANGES");return 0;}
     if(interrupted||monotonic()<0) return 2;
     if(!strcmp(argv[1],"--start")) {
@@ -542,6 +563,14 @@ int main(int argc,char **argv) {
             sleep(1);
             for(i=0;i<count;++i) if(original_process_gone(&patches[i])==1) {
                 puts("MEDIA_PROCESS_EXITED_ENDING_TEST");interrupted=1;break;
+            }
+            /* A library may be reloaded without replacing its owning process.
+             * Read only while active; all writes still go through rollback and
+             * a fresh stable-generation preflight in the supervisor. */
+            if(!interrupted&&!(++tick%5))for(i=0;i<count;++i) {
+                if(context(&patches[i],1)) {
+                    puts("ACTIVE_CONTEXT_CHANGED_ENDING_SESSION");interrupted=1;break;
+                }
             }
         }
     } else failed=1;

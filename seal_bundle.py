@@ -17,7 +17,9 @@ autostart/boot.sh autostart/boot_plugin.cpp autostart/libNbtBtAudioPatch.so
 autostart/loader_check.c autostart/loader_check autostart/fs_util.c autostart/fs_util
 autostart/NbtBtAudioPatch.manifest autostart/NbtBtAudioPatch.xml
 autostart/NbtBtAudioPatch_ALL_Images.zip autostart/NbtBtAudioPatch_ALL_Texts.zip
-autostart/manage.py autostart/remote_install.sh autostart/remote_disable.sh'''.split()
+autostart/manage.py autostart/update.py autostart/remote_install.sh autostart/remote_disable.sh
+autostart/remote_update.sh autostart/paths.h autostart/supervisor.c autostart/supervisor
+update-autostart.command'''.split()
     digest = lambda n: hashlib.sha256((HERE/n).read_bytes()).hexdigest()
     payload = {n: digest(n) for n in ('ram_patch.experimental', 'status_trace.experimental')}
     (HERE/'payload-sha256.json').write_text(json.dumps(payload, indent=2)+'\n', encoding='utf-8', newline='\n')

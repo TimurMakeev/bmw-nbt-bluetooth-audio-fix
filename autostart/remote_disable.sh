@@ -28,7 +28,15 @@ fi
 "$FSUTIL" sync
 "$HELPER" --stop
 n=0
-while test -d /fs/ram3/nbt-ram-patch.lock || test -d /fs/ram3/nbt-bt-autostart.lock; do
+supervisor_busy() {
+    test -f "$P/autostart.version" || return 1
+    "${HELPER%/*}/supervisor" --status
+    status=$?
+    # Unknown is busy, never proof that it is safe to proceed.
+    test "$status" != 1
+}
+legacy_busy() { test ! -f "$P/autostart.version" && test -d /fs/ram3/nbt-bt-autostart.lock; }
+while test -d /fs/ram3/nbt-ram-patch.lock || legacy_busy || supervisor_busy; do
     test "$n" -lt 40 || { echo DISABLED_BUT_ROLLBACK_NOT_CONFIRMED; exit 4; }
     n=$((n+1)); sleep 1
 done

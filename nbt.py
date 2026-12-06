@@ -38,7 +38,7 @@ def parser():
         'logs': 'Скачать диагностические журналы',
         'download': 'Скачать два штатных медиамодуля для локального анализа',
         'config': 'Показать настройки или сохранить переданные параметры',
-        'autostart': 'Установка, отключение или локальная подготовка автозапуска',
+        'autostart': 'Установка, обновление, отключение или подготовка автозапуска',
     }
     for name, description in descriptions.items():
         child = commands.add_parser(name, help=description, description=description)
@@ -49,7 +49,7 @@ def parser():
             child.add_argument('--skip-baseline', action='store_true', help='Пропустить исходную запись')
             child.add_argument('--capture-iphone', action='store_true', help='Дополнительная HCI-запись через отдельно настроенный pymobiledevice3')
         if name == 'autostart':
-            child.add_argument('action', choices=('install', 'disable', 'prepare'))
+            child.add_argument('action', choices=('install', 'update', 'disable', 'prepare'))
             child.add_argument('--tested-session', type=Path, help='Каталог успешного теста на этой машине')
     return p
 
@@ -163,6 +163,7 @@ MENU = (
     ('Скачать журналы диагностики', ['logs']),
     ('Скачать штатные медиамодули', ['download']),
     ('Подготовить пакет автозапуска локально', ['autostart', 'prepare']),
+    ('Обновить установленный автозапуск с резервной копией', ['autostart', 'update']),
 )
 
 
@@ -184,12 +185,12 @@ def menu(settings):
         show_settings(settings)
         for index, (title, _) in enumerate(MENU, 1):
             print(f'{index:2}. {title}')
-        print('12. Настройки подключения\n 0. Выход (уже запущенный патч продолжит работать)')
+        print('13. Настройки подключения\n 0. Выход (уже запущенный патч продолжит работать)')
         try:
             choice = input('\nВыберите действие: ').strip()
             if choice == '0':
                 return
-            if choice == '12':
+            if choice == '13':
                 settings = configure(settings)
                 continue
             if not choice.isdigit() or not 1 <= int(choice) <= len(MENU):
