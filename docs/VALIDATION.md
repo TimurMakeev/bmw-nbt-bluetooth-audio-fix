@@ -1,5 +1,16 @@
 # Current status: autostart V2, 2026-12-06
 
+**V2 now passed one real NBT diagnostic reboot on `002.017.007`.** A vehicle-only
+identity-output defect was fixed before successful application: private/anonymous
+mapping diagnostics now go to stderr in `--identity` mode. The strict generation
+comparison and native write/restore guards remain unchanged. The new regression
+test failed before the fix and passed afterward; all 43 autostart tests passed.
+The vehicle passed the loader, lock and native self-tests, both patches applied,
+and the new HMI plugin automatically launched a single supervisor after reboot.
+The owner confirmed voice messages, Reels and responsive HMI before and after
+that restart. Deep sleep and long parking remain untested. See the
+[vehicle record and remaining checks](VEHICLE_TEST_2026-12-06.md).
+
 **All three isolated probes passed on QNX 6.5 SMP, `003_009_004`.** The
 supervisor lock survived exec and was released on process death. Two vCPUs
 let the unchanged RAM helper obtain a private page and verify restoration.
@@ -50,7 +61,7 @@ BMW framework calls are mocked there; actual HMI/QNX behavior is not emulated.
 The real QNX lock/exec and loader-pin probes run on the unit before an upgrade.
 Native media writes retain the prior stop/write/restore algorithm and context
 guards. New generation gates and read-only active-context checks do not certify
-sleep/wake behavior. A vehicle test of this release is still required.
+sleep/wake behavior. A real vehicle sleep/wake test is still required.
 
 Final local verification on macOS: 42 autostart/lifecycle/upgrade tests and 38
 portable/planner/SSH/x86-execution tests passed (80 total). The host lifecycle
@@ -62,7 +73,7 @@ and the updater accepts the actual saved V1 package manifest. Fourteen native
 context/stop/write/restore/guardian functions are unchanged from the baseline.
 Bundle integrity, shell syntax, local manual links and offline bootstrap setup
 passed. The local Windows autostart suite passed 10 tests and skipped 32.
-Vehicle validation of V2 remains open.
+Further vehicle validation, especially actual sleep/wake cycles, remains open.
 
 See [the V2 operating notes](AUTOSTART_V2.md). The sections below document
 previous versions and are not test results for V2.
@@ -89,7 +100,7 @@ This verifies a restart, not every possible long-sleep/power-loss cycle, phone
 model, phone OS version, call/Siri interaction or firmware variant. Raw private
 vehicle logs and identifiers are not published here.
 
-## Public generalized build
+## Historical public generalized build, before the V2 vehicle test
 
 The public planner has no whole-file hash/version allowlist. It locates the
 same reviewed instruction signatures and validates their links. The native

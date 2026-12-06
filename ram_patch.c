@@ -158,7 +158,7 @@ static int locate_in_process(Patch *p,int fd,uint64_t *address) {
             if(memory(fd,a,actual,p->length,0)||memcmp(actual,p->before,p->length)) continue;
             if(found && *address!=a) {free(maps);return -1;}
             *address=a;found=1;
-            printf("VERIFIED_PRIVATE_EXEC_CONTEXT address=%llx bytes=%u\n",(unsigned long long)a,p->length);
+            fprintf(identity_only?stderr:stdout,"VERIFIED_PRIVATE_EXEC_CONTEXT address=%llx bytes=%u\n",(unsigned long long)a,p->length);
             continue;
         }
         memset(&d,0,sizeof(d));d.info.vaddr=maps[k].vaddr;
@@ -173,7 +173,7 @@ static int locate_in_process(Patch *p,int fd,uint64_t *address) {
             if((uint64_t)p->va+p->length>maps[k].size) continue;
             a=maps[k].vaddr+p->va;
             if(memory(fd,a,actual,p->length,0)||memcmp(actual,p->before,p->length)) continue;
-            printf("VERIFIED_ANON_CONTEXT base=%llx address=%llx bytes=%u\n",(unsigned long long)maps[k].vaddr,(unsigned long long)a,p->length);
+            fprintf(identity_only?stderr:stdout,"VERIFIED_ANON_CONTEXT base=%llx address=%llx bytes=%u\n",(unsigned long long)maps[k].vaddr,(unsigned long long)a,p->length);
         } else {
             if(strcmp(base(d.info.path),p->module)||p->va<d.info.vaddr) continue;
             a=maps[k].vaddr+p->va-d.info.vaddr;

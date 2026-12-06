@@ -8,7 +8,12 @@ iPhone voice messages / short videos and the unwanted playback request about
 BMW media binaries is involved. Optional autostart installs this project's own
 files in the writable HMI data directory.
 
-## Autostart V2 — prepared for vehicle testing
+## Autostart V2 — one vehicle restart verified
+
+On December 6, V2 automatically applied both patches after a diagnostic NBT
+restart. The owner confirmed voice messages, Reels and responsive HMI before
+and after that restart. Actual vehicle sleep remains untested. See the
+[vehicle test record](docs/VEHICLE_TEST_2026-12-06.md) (Russian).
 
 The original release was followed by reports of a frozen display and loss of
 the patch after sleep. The actual freeze cause remains unconfirmed. V2 moves
@@ -50,8 +55,8 @@ outside this project.
 | Original NBT `002.049.003` | Found at a different address | Not found | Full patch refused; different timer logic needs investigation |
 
 The public helper adds support for a relocated, identical audio block. That
-generalization is tested offline; this newly built helper has not yet been
-tested on a vehicle. See [validation and limitations](docs/VALIDATION.md).
+generalization is tested offline; the current helper also passed one vehicle
+test and diagnostic reboot on `002.017.007`. See [validation and limitations](docs/VALIDATION.md).
 
 ## What changes
 

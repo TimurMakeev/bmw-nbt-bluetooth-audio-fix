@@ -13,6 +13,59 @@ HERE=Path(__file__).resolve().parent
 
 @unittest.skipIf(os.name=='nt','Native host compiler exercised on macOS/Linux')
 class NativeTests(unittest.TestCase):
+    def test_identity_stream_excludes_private_and_anonymous_mapping_diagnostics(self):
+        src=(HERE.parent/'ram_patch.c').read_text()
+        ptype=src[src.index('typedef struct {'):src.index('static volatile sig_atomic_t')]
+        locate=src[src.index('static int locate_in_process('):src.index('static int resolve(')]
+        generation=src[src.index('static int generation('):src.index('static int page_info(')]
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);c=root/'identity.c';exe=root/'identity'
+            c.write_text(r'''
+#include <sys/types.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <assert.h>
+#define CONTEXT 128
+#define PROT_EXEC 0x100
+#define MAP_TYPE 0xf
+#define MAP_PRIVATE 2
+#define DCMD_PROC_MAPDEBUG_BASE 1
+#define DCMD_PROC_MAPINFO 2
+#define DCMD_PROC_MAPDEBUG 3
+typedef struct {uint64_t vaddr;char path[256];} procfs_debuginfo;
+typedef struct {uint64_t vaddr,size;unsigned flags;} procfs_mapinfo;
+static int identity_only, audio;
+static const char* base(const char* p){const char* q=strrchr(p,'/');return q?q+1:p;}
+static int memory(int fd,uint64_t addr,void* out,size_t n,int writing){
+ (void)fd;(void)addr;assert(!writing&&n==4);memcpy(out,"ABCD",4);return 0;
+}
+static int devctl(int fd,int cmd,void* data,size_t n,int* count){
+ (void)fd;(void)n;
+ if(cmd==DCMD_PROC_MAPDEBUG_BASE){strcpy(((procfs_debuginfo*)data)->path,audio?"/opt/mm/bin/io-nme":"/opt/mm/bin/NBTMediaMainApp");return 0;}
+ if(cmd==DCMD_PROC_MAPINFO){*count=1;if(data){procfs_mapinfo* m=(procfs_mapinfo*)data;m->vaddr=audio?0x8000:0x1000;m->size=0x10000;m->flags=PROT_EXEC|MAP_PRIVATE;}return 0;}
+ assert(cmd==DCMD_PROC_MAPDEBUG);strcpy(((procfs_debuginfo*)data)->path,"/dev/zero");return 0;
+}
+'''+ptype+locate+generation+r'''
+int main(int argc,char**argv){Patch p[2];uint64_t address=0;
+ (void)argv;identity_only=argc==1;memset(p,0,sizeof(p));
+ strcpy(p[0].module,"NBTMediaMainApp");p[0].pid=100;p[0].start_time=0x1234;p[0].va=0x1020;p[0].length=4;memcpy(p[0].before,"ABCD",4);
+ strcpy(p[1].module,"libNmeAvrcp.so");p[1].pid=200;p[1].start_time=0x5678;p[1].va=0x20;p[1].length=4;memcpy(p[1].before,"ABCD",4);
+ audio=0;assert(locate_in_process(&p[0],3,&address)==1);p[0].address=address;
+ audio=1;assert(locate_in_process(&p[1],3,&address)==1);p[1].address=address;
+ return identity_only?generation(p,2,NULL):0;
+}
+''')
+            subprocess.run(['cc','-Wall','-Wextra','-Werror',str(c),'-o',str(exe)],capture_output=True,check=True,timeout=30)
+            identity=subprocess.run([str(exe)],capture_output=True,text=True,check=True,timeout=5)
+            self.assertEqual(identity.stdout,'NBTMediaMainApp 100 1234 1020\nlibNmeAvrcp.so 200 5678 8020\n')
+            self.assertIn('VERIFIED_PRIVATE_EXEC_CONTEXT',identity.stderr)
+            self.assertIn('VERIFIED_ANON_CONTEXT',identity.stderr)
+            normal=subprocess.run([str(exe),'normal'],capture_output=True,text=True,check=True,timeout=5)
+            self.assertIn('VERIFIED_PRIVATE_EXEC_CONTEXT',normal.stdout)
+            self.assertIn('VERIFIED_ANON_CONTEXT',normal.stdout)
+            self.assertEqual(normal.stderr,'')
     def test_factory_destroy_and_unload_while_spawn_is_blocked(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp);(root/'enabled').touch()
