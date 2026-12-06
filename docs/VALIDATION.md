@@ -1,5 +1,12 @@
 # Current status: autostart V2, 2026-12-06
 
+**QNX emulator preflight failed on `003_009_004`.** The supervisor lock survived
+exec and was released on process death. The V2 loader returned 4 with both plugin
+versions. Both RAM helpers returned 1 on their own test child. The unmodified
+HMI responded to input. The plugin factory was never called. Generation changes
+and incomplete rollback were exercised with simulated media only.
+See the [guest results and reproduction commands](NBT_EMULATOR_RESULTS.md).
+
 The historical vehicle test below covered one diagnostic reboot, not repeated
 sleep/wake cycles. Subsequent use produced a frozen display and later loss of
 the patch. The specific freeze cause remains unconfirmed. Do not interpret
@@ -24,7 +31,8 @@ The saved `002.017.007` modules produce exactly the installed replacement plan,
 and the updater accepts the actual saved V1 package manifest. Fourteen native
 context/stop/write/restore/guardian functions are unchanged from the baseline.
 Bundle integrity, shell syntax, local manual links and offline bootstrap setup
-passed. This V2 revision has not been run on Windows/Linux CI or on the NBT.
+passed. The local Windows autostart suite passed 10 tests and skipped 32.
+Vehicle validation of V2 remains open.
 
 See [the V2 operating notes](AUTOSTART_V2.md). The sections below document
 previous versions and are not test results for V2.
