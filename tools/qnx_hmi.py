@@ -11,7 +11,7 @@ from qnx_menu import capture
 from qnx_probe import ROOT, STARTUP, contents, verify
 
 
-def prepare(source, work, out, lifecycle=None, *, manager=False):
+def prepare(source, work, out, lifecycle=None, *, manager=False, sleep=False):
     from inspect_nbt_ifs import find_imagefs
     from repack_nbt_ifs import repack
 
@@ -27,6 +27,8 @@ def prepare(source, work, out, lifecycle=None, *, manager=False):
     command = (b"/boot/bin/sh /probe/hmi.sh stage || exit 2; " + launch + sep +
                b" /boot/bin/on -p 13 /boot/bin/sh /probe/hmi.sh watch $hmi_probe_pid; "
                b"wait $hmi_probe_pid; echo HMI_RUN_EXIT=$?")
+    if sleep:
+        command = command.replace(b"/probe/hmi.sh watch", b"/probe/nap.sh watch")
     if manager:
         if lifecycle:
             raise ValueError("Manager test requires the unchanged plugin manifest")
@@ -43,6 +45,10 @@ def prepare(source, work, out, lifecycle=None, *, manager=False):
     additions = {"probe/hmi.sh": ROOT / "tools/qnx_hmi.sh",
                  "probe/mock_media": ROOT / "tools/qnx_fixture.sh",
                  "fs/sda0/bin/cksum": ROOT / "tools/qnx_fixture.sh"}
+    if sleep:
+        additions["probe/nap.sh"] = ROOT / "tools/qnx_sleep.sh"
+        for name in ("cmp", "grep"):
+            additions["fs/sda0/bin/" + name] = ROOT / "tools/qnx_fixture.sh"
     if manager:
         additions["probe/bmw.sh"] = ROOT / "tools/qnx_manager.sh"
         additions["probe/qnx_instance"] = ROOT / "build/qnx_instance"
@@ -179,6 +185,7 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--lifecycle", type=Path, help="Guest-only factory adapter (.so)")
     mode.add_argument("--manager", action="store_true", help="BMW HMIControl, original plugin and manifest")
+    mode.add_argument("--sleep", action="store_true", help="Three simulated display and VM suspend cycles")
     args = parser.parse_args()
     verify()
     emulator = args.emulator.resolve(strict=True)
@@ -188,12 +195,18 @@ def main():
     out = Path(tempfile.mkdtemp(prefix="hmi-", dir=base))
     print(out, flush=True)
     scratch = out if str(out).isascii() else emulator / "work"
+    monitor = None
+    if args.sleep:
+        import qnx_sleep
+        monitor = qnx_sleep.Cycles()
     if args.manager:
         import qnx_manager
+        monitor = qnx_manager.monitor
     with tempfile.TemporaryDirectory(prefix="nbt-hmi-", dir=scratch) as tmp:
-        image = prepare(args.ifs.resolve(strict=True), Path(tmp), out, args.lifecycle, manager=args.manager)
+        image = prepare(args.ifs.resolve(strict=True), Path(tmp), out, args.lifecycle,
+                        manager=args.manager, sleep=args.sleep)
         result = capture(emulator, image, plugin=True, out=out, lifecycle=bool(args.lifecycle),
-                         monitor=qnx_manager.monitor if args.manager else None)
+                         monitor=monitor)
     log = (out / "serial_com1.log").read_text(errors="replace")
     print("\n".join(s for s in log.splitlines() if re.search(
         "HMI_PROBE|APP_CYCLE|SUPERVISOR_|WORKER_ALIVE|NbtBtAudioPatch|WAITING_FOR_MEDIA|KEYBOARD_EVENT_POSTED", s)))
@@ -201,7 +214,10 @@ def main():
             or result.get("collector_error") or result["hmi"]["loader_fatal"]
             or result["hmi"]["crash_signal"] or result["hmi"]["exit_code"] is not None):
         raise SystemExit("HMI probe incomplete")
-    if args.manager:
+    if args.sleep:
+        evidence = qnx_sleep.validate_sleep(out)
+        marker = "HMI_SLEEP_SIMULATION_OK"
+    elif args.manager:
         evidence = qnx_manager.validate_manager(out)
         marker = "BMW_MANAGER_RELOAD_OK"
     else:

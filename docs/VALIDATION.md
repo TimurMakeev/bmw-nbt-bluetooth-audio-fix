@@ -25,6 +25,15 @@ process verified the instance was cleared and restored twice while the
 library remained pinned. A repeated unload returned error 04 as expected.
 The same HMI and supervisor stayed alive within each boot. The menu matched
 all three baseline frames after the final reload in both runs.
+
+The `--sleep` profile exercised three virtual display off/on cycles in one
+QNX boot, each with a four-second QEMU pause retaining RAM. The guest reported
+input disabled and ready again each time. Down/Up moved the selection to Radio
+and back to Multimedia after every wake. The same lock owner handled one
+synthetic media session per cycle and returned to waiting. Seven process
+snapshots showed one HMI and one supervisor. This simulation does not exercise
+hardware standby, ignition, real Bluetooth processes or audio.
+
 Generation changes and incomplete rollback were exercised with simulated media only.
 See the [guest results and reproduction commands](NBT_EMULATOR_RESULTS.md).
 

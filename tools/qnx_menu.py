@@ -157,6 +157,7 @@ def capture(emulator, image, *, plugin=False, out=None, lifecycle=False, monitor
     scratch = out if str(out).isascii() else work
     with (tempfile.TemporaryDirectory(prefix="nbt-menu-", dir=scratch) as temp,
           patch.object(run_hmi, "HERE", Path(temp)),
+          monitor.bind(run_hmi) if hasattr(monitor, "bind") else nullcontext(),
           restart_renderer(run_hmi) if lifecycle else nullcontext(),
           smp_profile(run_hmi) if plugin else nullcontext()):
         renderer = shutil.copy2(work / "bridge-v2/host/nbt-glhost-v2.exe", temp)
