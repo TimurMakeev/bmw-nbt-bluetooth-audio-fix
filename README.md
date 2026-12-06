@@ -28,8 +28,9 @@ python bootstrap.py autostart update
 перезапуск NBT**. ГУ автоматически не перезапускается.
 [Устройство обновления, состояния и откат](docs/AUTOSTART_V2.md).
 
-[Результаты проверки V2 на QNX в BMW NBT Emulator](docs/NBT_EMULATOR_RESULTS.md)
-и [оставшиеся проверки в HMI](docs/NBT_EMULATOR_HANDOFF.md).
+В [двух прогонах на QNX](docs/NBT_EMULATOR_RESULTS.md) штатный HMI загрузил
+плагин, меню отвечало, а наблюдатель перезапустился автоматически.
+[Проверки на автомобиле](docs/NBT_EMULATOR_HANDOFF.md) ещё предстоят.
 
 ## Совместимость определяется кодом, а не номером прошивки
 

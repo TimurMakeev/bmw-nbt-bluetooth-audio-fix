@@ -5,7 +5,12 @@ supervisor lock survived exec and was released on process death. Two vCPUs
 let the unchanged RAM helper obtain a private page and verify restoration.
 The one-vCPU control still correctly refused a shared page. The rebuilt loader
 verified the same descriptor after both handles were closed using NOLOAD.
-The unmodified HMI responded to input. The plugin factory was never called.
+In two separate graphical QNX boots, HmiMain3D loaded the V2 plugin through
+its factory. The same HMI worker launched the supervisor twice, 15 seconds
+apart, after the test terminated the first lock owner. Down/Up changed the
+selection before, during and after recovery. All nine frames per run matched
+the unmodified menu. Both supervisors reached `WAITING_FOR_MEDIA`.
+HMI app destruction and recreation remain untested in the guest.
 Generation changes and incomplete rollback were exercised with simulated media only.
 See the [guest results and reproduction commands](NBT_EMULATOR_RESULTS.md).
 
