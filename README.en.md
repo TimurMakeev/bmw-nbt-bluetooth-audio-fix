@@ -1,373 +1,153 @@
 # BMW NBT Bluetooth Audio Fix
 
-[Русский — руководство](README.md) · **English guide**
+[**Download for Windows and macOS (ZIP)**](https://github.com/TimurMakeev/bmw-nbt-bluetooth-audio-fix/archive/refs/heads/main.zip) · [Undo the patch](#undo-the-patch) · [Русская инструкция](README.md)
 
-A reversible RAM patch for **original BMW NBT (QNX, x86)** to address silent
-iPhone voice messages / short videos and the unwanted playback request about
-10 seconds after a PAUSED notification. No SWFL flashing or replacement of
-BMW media binaries is involved. Optional autostart installs this project's own
-files in the writable HMI data directory.
+If Bluetooth music from your iPhone works but voice messages and Reels go silent when you pause the music, this patch may help. It keeps the audio channel open and stops NBT from requesting playback again roughly 10 seconds after a pause.
 
-## Connect to your car
+**For original BMW NBT only.** NBT EVO, CIC and MGU are unsupported. If you are unsure which system you have, the program checks the head unit after you select your car. Compatibility also depends on the firmware.
 
-Park, switch on NBT and connect ENET. From the program directory run
-**`./start.command` on macOS** or **`.\start.cmd` in Windows PowerShell**.
-To test the connection, reach the status screen and press **0** to exit.
-Selection can open SSH. It does not install, upgrade or remove the patch.
-
-1. Discovery shows the last seven VIN characters when available, gateway IP and
-   wired adapter. Press Enter for a single car or enter the vehicle number.
-   Until selection only discovery runs. Press 0 or q to cancel.
-2. The program checks the head unit type and reads its own IP. EVO and unknown
-   units are refused. An explicit refusal on TCP 22 triggers one activation
-   attempt. An open port skips activation. A timeout or a broken network stops the
-   attempt. The diagnostic acknowledgement alone does not establish SSH login.
-3. On first use verify the fingerprint independently before typing `yes`.
-   The program signs in as root and shows patch status automatically.
-   The normal `pair` mechanism saves the key after login and QNX verification.
-   A changed host key stops the connection before the password is read or sent.
-4. The status screen offers a RAM test for a clean car. Confirm audible success
-   before installing autostart. Manual sessions use the saved rollback plan.
-   Disabling autostart verifies restoration and leaves the files inactive.
-   An existing disabled package can be re-enabled by a backed-up V2 update.
-   Confirm changes with `да` (Russian for yes). Exiting leaves a running patch active.
-5. Enter refreshes status, S shows details, B returns to vehicle selection.
-   After a normal restart wait for NBT to boot, then press R or launch again.
-   Discovery, diagnostics and login run again. The tool never restarts NBT or
-   repeats interrupted writes. Check status before deciding whether to retry.
-
-The status screen distinguishes startup permission from current RAM activity.
-It checks the process, lock, supervisor state and both application records in
-the current log for evidence of activity and restoration. It cannot verify sound
-or the actual instruction bytes. Leave unknown locks in place.
-
-### Automatic login
-
-Extract the complete archive, including `resources/`. No authorization server,
-separate decryption key or files from another computer are needed. Initial Python
-dependency installation requires internet access. Vehicle operations work offline.
-
-Automatic root login on port 22 requires an identified original NBT and a
-verified SSH host key. A custom user or port triggers a hidden password prompt.
-A damaged bundle or failed login stops the operation. Replace a damaged download
-with a clean copy instead of changing the integrity manifest.
-
-**Security limitation.** Anyone who has the program can recover the activation
-data and SSH password. Verify the host key, connect directly over ENET and
-use the program only on your own car or with permission from the owner.
-
-The new ENET integration still needs an actual vehicle test.
-
-## Autostart V2 — one vehicle restart verified
-
-On December 6, V2 automatically applied both patches after a diagnostic NBT
-restart. The owner confirmed voice messages, Reels and responsive HMI before
-and after that restart. Actual vehicle sleep remains untested. See the
-[vehicle test record](docs/VEHICLE_TEST_2026-12-06.md) (Russian).
-
-The original release was followed by reports of a frozen display and loss of
-the patch after sleep. The actual freeze cause remains unconfirmed. V2 moves
-launch work out of the HMI callback, supervises media process generations, and
-refuses new writes during an unresolved rollback. Offline tests passed; actual
-NBT sleep/wake testing is still required.
-
-To upgrade an existing owned installation, connect ENET and select Bluetooth.
-
-```bash
-python bootstrap.py autostart update
-```
-
-On macOS, `./update-autostart.command` is equivalent. The updater backs up the
-old package locally and on the unit, verifies rollback, replaces only project
-files, and starts the new supervisor. **A normal NBT restart is required to load
-the new HMI plugin.** The command does not restart the head unit. See the
-[technical notes](docs/AUTOSTART_V2.md) (Russian).
-In [two QNX emulator runs](docs/NBT_EMULATOR_RESULTS.md), HmiMain3D loaded
-the plugin and its worker restarted the supervisor. The menu responded
-throughout both tests. Vehicle sleep/wake validation remains open.
-
-## Compatibility comes from the code, not a version number
-
-There is **no firmware version or whole-file hash allowlist**. The planner reads
-the two modules from your own NBT and looks for the reviewed instruction patterns.
-It also verifies the timer name, its callback/vtable links, the 10,000 ms PAUSED
-timer setup and the `RequestPlay` destination. The native helper independently
-checks the actual process, original bytes and permitted replacement before writing.
-
-This does **not** mean every NBT firmware is supported. If the code differs, is
-missing or ambiguous, the full patch is refused. NBT EVO/ARM, CIC and MGU are
-outside this project.
-
-| Firmware sample | Audio pattern | Timer pattern | Evidence |
-| --- | --- | --- | --- |
-| Original NBT `002.009.067` | Found | Found | Offline analysis |
-| Original NBT `002.017.007`, B114 | Found | Found | Original patch and autostart tested on one vehicle |
-| Original NBT `002.049.003` | Found at a different address | Not found | Full patch refused; different timer logic needs investigation |
-
-The public helper adds support for a relocated, identical audio block. That
-generalization is tested offline; the current helper also passed one vehicle
-test and diagnostic reboot on `002.017.007`. See [validation and limitations](docs/VALIDATION.md).
-
-## What changes
-
-1. In `libNmeAvrcp.so`, PAUSED is treated locally as PLAYING with speed 1000,
-   keeping the audio path active and skipping the associated flush. The raw
-   device status is preserved; other states keep their original handling.
-2. In `NBTMediaMainApp`, the recognized `PlayStateMonitor` callback returns
-   instead of tail-calling `RequestPlay`. Other paths to `RequestPlay` remain.
-
-The patch itself sends **no Play or Pause command** to the phone. It has no
-120-second limit. A guardian requests/restores the original bytes on normal
-rollback and covered failure paths. This is an experimental modification of
-running media processes: test it while parked and keep the rollback command handy.
-
-## Requirements
-
-- **Windows 10/11 or macOS**, Python **3.10+** (3.12 recommended) and ENET.
-  On Windows use 64-bit x64 Python. Windows ARM can run x64 Python through
-  emulation; native Windows ARM Python is not validated in this release.
-- Original NBT. Automatic root login is included. The gateway supplies the head unit IP.
-  Custom SSH ports must already be open.
-- An iPhone paired to BMW by Bluetooth. Select Bluetooth and play ordinary music
-  before testing so the media library is loaded. A phone-to-computer USB cable
-  is not needed for the normal test.
-
-System OpenSSH, Bash, WSL and QNX SDK are not needed to use the utility. Built QNX
-helpers are included. Windows and macOS use the same Python SSH client, binary
-transfers and verification logic.
-
-## 1. Download and open the menu
-
-Download the version containing `resources/` via **Code → Download ZIP** and extract the whole archive, or clone the repository.
-
-```text
-git clone https://github.com/TimurMakeev/bmw-nbt-bluetooth-audio-fix.git
-cd bmw-nbt-bluetooth-audio-fix
-```
-
-**Windows:** run `start.cmd`, or open a terminal in the folder:
-
-```text
-py -3 bootstrap.py
-```
-
-**macOS:** run `start.command`, or use:
-
-```bash
-python3 bootstrap.py
-```
-
-Select a newer installed interpreter explicitly when needed, for example
-`python3.12 bootstrap.py`. First launch creates `.venv`, installs dependencies and
-verifies the package; subsequent launches open the Russian-language menu.
-Internet is needed for initial setup, not for later vehicle operations.
-
-Run `python bootstrap.py advanced` for the extended menu.
-
-| Menu item | Action |
+| What do you want to do? | Start here |
 | --- | --- |
-| 1 | Check Python, package integrity and local ENET interfaces without SSH login |
-| 2 | Verify and save the head unit's SSH key |
-| 3 | Check compatibility without applying the patch |
-| 4 | Run the voice-message RAM test |
-| 5 | Read status, process list and autostart logs |
-| 6 | Roll back the temporary patch |
-| 7–8 | Install or disable autostart |
-| 9–10 | Download diagnostic logs or original media modules |
-| 11 | Prepare an autostart package locally from a successful test |
-| 12 | Upgrade the installed autostart package with a backup |
-| 13 | Configure target address, port, user and local ENET source IP |
+| Try it on your car | [Download the program](#download-and-launch) and [test the patch](#apply-the-patch-and-test-the-sound) |
+| Have it start after NBT restarts | After a successful test, [enable autostart](#enable-autostart) |
+| Restore normal operation | [Undo the patch](#undo-the-patch) using the option shown for your car |
 
-Selecting an action runs it. Autostart installation still requires a successful
-test. Item 0 or closing the menu does not undo an active patch. The program
-signs in automatically on each new connection.
+> [!IMPORTANT]
+> Work while parked. Keep NBT powered on and the cable connected during installation and rollback. This experimental patch changes running software in memory without reflashing NBT. Optional autostart also saves files on the head unit.
 
-All actions are also available as commands. Below, `python` means your Python
-3.10+ command: typically `python3` on macOS or `py -3` on Windows. For example:
+## Download and launch
 
-```text
-python bootstrap.py doctor
-python bootstrap.py scan
-python bootstrap.py config --host auto --port 22
-python bootstrap.py config --source-ip 169.254.10.20
-python bootstrap.py config --source-ip auto
-```
+**At home, with internet access**
 
-`169.254.10.20` is an example of the **computer's** ENET address, not the NBT
-address. Use `--source-ip` to restrict discovery to one adapter. `--host` checks
-the expected head unit IP against the diagnostic response. Set either to `auto`
-to clear it. Settings are stored in `.local/config.json`. Help, `doctor`, `scan`,
-`config` and `autostart prepare` never open SSH. The scan uses discovery only.
+1. Install Python 3.10 or newer if needed. Get [Python for Windows, 64-bit](https://www.python.org/downloads/windows/) or [Python for macOS](https://www.python.org/downloads/macos/).
+2. [Download the ZIP](https://github.com/TimurMakeev/bmw-nbt-bluetooth-audio-fix/archive/refs/heads/main.zip) or choose **Code → Download ZIP** on the repository page.
+3. **Extract the entire ZIP.** On Windows, right-click it and choose **Extract All**. On a Mac, double-click it. Open `bmw-nbt-bluetooth-audio-fix-main`. Keep all the files together, including `resources`.
+4. Double-click the launcher for your computer.
 
-For command-line use, connect ENET while parked and register the key before
-the first vehicle operation.
+| System | File to open | Terminal alternative from the extracted folder |
+| --- | --- | --- |
+| Windows 10/11 | **`start.cmd`** | `.\start.cmd` in PowerShell |
+| macOS | **`start.command`** | `bash start.command` in Terminal |
 
-```bash
-python bootstrap.py pair
-```
+The first launch installs dependencies. If you see **«Автомобили не найдены»** (no cars found) at home, setup is complete. Press `0` and Enter. You can work offline in the car.
 
-Check the fingerprint shown by SSH before accepting it. The program
-signs in automatically. Subsequent connections require
-the saved key. A changed key is refused; do not blindly delete it to silence an error.
+**Keep this folder.** The hidden `.local` folder holds your test results and rollback plan. Keep using the same copy. Do not rename or move it before rollback.
 
-## 2. Check compatibility without patching media processes
+## Connect ENET
 
-Select Bluetooth on NBT and confirm that ordinary music is audible:
+You need a **BMW ENET cable (OBD-II to Ethernet)**. If your laptop has no Ethernet port, use a USB or USB-C Ethernet adapter. The iPhone connects to the car through Bluetooth.
 
-```bash
-python bootstrap.py check
-```
+1. Park, switch on the ignition and wait for iDrive to start.
+2. Plug the wide end of the cable into the car’s OBD-II diagnostic socket, usually in the driver’s footwell. Connect the other end to the laptop’s Ethernet port or adapter.
+3. Select **Bluetooth audio** in iDrive. Play music from your iPhone and confirm you can hear it through the car speakers.
+4. Open **`start.cmd`** or **`start.command`** again. If the program is already waiting after an unsuccessful scan, press Enter to scan again.
+5. Match the last seven VIN characters to your car if shown. For one car, press Enter. For several cars, type the correct row number and press Enter. Press `0` if unsure.
 
-This downloads your own modules, builds a plan, uploads the helper into RAM,
-runs a write/rollback self-test on an isolated child process and checks the
-live media code. It makes no patch to media processes and installs no autostart.
+After you select the car, the program checks the head unit and opens SSH, a service connection to NBT, if necessary. Normally you do not need an IP address or password.
 
-If a pattern is missing, a checksum differs or a self-test fails, stop and inspect
-the local logs. Do not remove the checks or force offsets from another firmware.
-An already active patch makes the original-byte preflight fail; use autostart
-status instead of starting another copy.
+**On first connection**, compare the SSH fingerprint starting with `SHA256:` with a trusted record for this NBT or confirm it with the technician who configured the unit. Type `yes` only if it matches. Stop if the key has changed or you cannot verify it. The VIN alone cannot verify the key.
 
-## 3. Run the temporary RAM test
+The menu is in Russian. **Selecting the car does not apply the patch.** Press `0` to exit. To perform an action, enter its number and press Enter. When asked to confirm a change, enter `да` (Russian for yes) and press Enter. Match the labels below because the numbers change with the car’s status.
 
-```bash
-python bootstrap.py test
-```
+## Apply the patch and test the sound
 
-Follow the terminal prompts:
+No BMW coding is needed for the first test. Have a voice message **longer than 30 seconds** ready.
 
-1. Prepare a voice message longer than 30 seconds. Press Enter to record a
-   60-second baseline, then play the message.
-2. Rewind and pause it. Press Enter to apply the two-part patch.
-3. Switch **radio → Bluetooth**. Press Enter to start the second recording,
-   then play the same message.
-4. Check that the entire message is audible, that it passes 10 seconds, and
-   that a second message, Reels and normal music work. Type your observation
-   when prompted; it is saved locally.
+1. Choose **«Применить RAM-патч и проверить звук»** (apply the temporary patch and test audio) and confirm. Stop if the compatibility checks fail.
+2. **Before the patch**, press Enter when prompted, play the message and wait for the first 60-second check to finish.
+3. Rewind the message and pause it. Press Enter when prompted to apply the patch. Wait for **«ПАТЧ АКТИВЕН БЕЗ ОГРАНИЧЕНИЯ ВРЕМЕНИ»** (patch active with no time limit).
+4. **After the patch**, switch iDrive to radio and back to Bluetooth. When prompted, press Enter and play the same message again. Wait for the second check to finish.
+5. Listen past 10 seconds and through to the end. Try another message, Reels and music. Check that the screen responds. **Type your observations** at the final prompt and press Enter. A blank answer prevents autostart installation.
 
-To omit the baseline, use `python bootstrap.py test --skip-baseline`. The 60-second
-recordings are diagnostic windows, **not the patch lifetime**. The patch stays
-active after the command finishes or the computer disconnects, until rollback,
-media process exit or NBT restart. No autostart is installed by this command.
+Each check records Bluetooth diagnostics for 60 seconds. The patch remains active after closing the window or disconnecting the laptop until rollback, media process exit or an NBT restart.
 
-Successful application includes:
+If audio still fails or the screen becomes less responsive, [roll back the manual patch](#undo-the-patch). Leave autostart off.
 
-```text
-APPLY NBTMediaMainApp bytes=1 OK
-APPLY libNmeAvrcp.so bytes=88 OK
-PATCH_ACTIVE_UNTIL_MANUAL_ROLLBACK
-```
+## Enable autostart
 
-The menu and test prompts are in Russian. The numbered menu table, test steps
-and English log markers above can be followed using this guide.
+Use this optional step only after a successful sound test if you want NBT to apply the patch after a restart.
 
-### Undo the temporary test
+1. Choose **«Откатить ручной патч и проверить память»** (roll back the manual patch and verify memory). Wait for **«ОТКАТ ПОДТВЕРЖДЁН»** (rollback verified). This preserves the test results and makes the install option available.
+2. Check that all three settings below are permanently enabled under **HU_NBT → 3000 HMI**. This is a separate BMW configuration step called FDL coding. **The program does not change these settings.** If you are unfamiliar with BMW coding, show this list to a specialist and keep a record of the original values.
 
-```bash
-python bootstrap.py rollback
-```
+   | Setting | Value |
+   | --- | --- |
+   | `A4A` | `aktiv` |
+   | `REMOTE_HMI` | `aktiv` |
+   | `A4A_REMOTE_APPS` | `aktiv` |
 
-The command requests a stop and independently verifies the original bytes.
-Keep the `.local` directory: it contains the recovery plan. After rollback,
-switch radio → Bluetooth again. Closing Terminal does **not** roll back a
-started patch. If autostart was installed, use the disable command below instead.
+3. Use the same program folder and the same car. Choose **«Установить автозапуск после успешного теста звука»** (install autostart after a successful audio test) and confirm. Wait for **«УСТАНОВЛЕНО»** (installed).
+4. The program does not restart NBT. After the next normal restart, select Bluetooth, play music and wait a few seconds. Try the voice message without manually starting the patch.
+5. Reopen the program or press `R` in the vehicle menu to reconnect. Look for **«Автозапуск включён. Обе части RAM-патча активны.»** (autostart enabled, both parts active). If activity is still unconfirmed, press Enter a little later. Press `S` for details.
 
-## 4. Install autostart only after a successful audible test
+You can leave the laptop and cable at home for future starts. To re-enable a disabled installation, choose **«Включить патч через обновление V2 с резервной копией»** (update to V2 with a backup).
 
-For the HMI plugin to load, use your coding tool to set these FDL parameters
-under **HU_NBT → 3000 HMI** to `aktiv`:
+## Undo the patch
 
-```text
-A4A               = aktiv
-REMOTE_HMI        = aktiv
-A4A_REMOTE_APPS   = aktiv
-```
+[Reconnect ENET](#connect-enet), select Bluetooth, play music and open the program. Choose your vehicle, select the appropriate action below and confirm with `да`.
 
-Use actual persistent FDL coding. Cached `sysetshell setc/store` changes did not
-survive restart on the tested unit. The installer does not perform coding.
+| Current state | Menu action | Confirmation |
+| --- | --- | --- |
+| Manual patch or saved manual session | **Откатить ручной патч и проверить память** | `ОТКАТ ПОДТВЕРЖДЁН` |
+| Autostart enabled | **Отключить автозапуск и откатить патч** | `DISABLED_AND_ORIGINAL_MEMORY_VERIFIED` |
+| Installed but already disabled | No further action if rollback was verified | Do not select re-enable |
 
-From the same local checkout that contains the successful test:
+After confirmation, switch from radio back to Bluetooth. Disabling autostart restores normal operation and prevents future application. Inactive files remain on NBT. The three FDL settings stay unchanged.
 
-```bash
-python bootstrap.py autostart install
-```
+> [!WARNING]
+> Closing the window, deleting the program from the laptop or removing the cable does not undo the patch. If the connection drops or you see `DISABLED_BUT_MEMORY_CHECK_FAILED`, memory restoration is unconfirmed. Reconnect, press `S` and keep the log. Do not start another test or manually remove locks.
 
-Running this command means you have judged the audible test successful.
-It checks the test records, helper checksum and current vehicle modules,
-performs an isolated plugin linkage check, then installs its own package.
-The `enabled` marker is created last. An existing installation is not overwritten.
+## Troubleshooting
 
-The installer does not restart NBT. After a normal NBT restart,
-select Bluetooth, play music and check:
-
-```bash
-python bootstrap.py status
-```
-
-For V2, look for `AUTOSTART_V2_ENTRY`, `WORKER_ALIVE`, `SELFTEST_OK`,
-both `APPLY ... OK` lines and `PATCH_ACTIVE_UNTIL_MANUAL_ROLLBACK`, without a
-later restore/failure. `WAITING_FOR_MEDIA` means the script is waiting for the
-original media code to become available. Test a long voice message again.
-
-After installation, the head unit starts the patch itself; the laptop and an
-open SSH service are not required for subsequent startup. Applying the patch
-may take a few seconds after Bluetooth becomes available. The boot script
-checks the installed package and the exact vehicle files captured at install,
-then waits for stable original instructions and process identities. A clean
-rollback permits a new session. Failed attempts block the same generation;
-unresolved rollback blocks every generation. A fresh PID/start time permits
-rechecking after the prior guard has finished.
-
-## 5. Disable autostart and undo the live patch
-
-Reconnect ENET. Select Bluetooth so that the original code can
-be checked, then run:
-
-```bash
-python bootstrap.py autostart disable
-```
-
-Success is reported as:
-
-```text
-DISABLED_AND_ORIGINAL_MEMORY_VERIFIED
-```
-
-It removes the enable marker, disables the plugin manifest, requests rollback
-and verifies the original memory. Inert package files are retained for diagnosis;
-the three FDL settings are not changed. `DISABLED_BUT_MEMORY_CHECK_FAILED` means
-future startup was disabled but the current memory check was not confirmed —
-do not describe that result as a fully verified rollback.
-
-`autostart install` does not overwrite an existing installation. Use the explicit
-`autostart update` command to upgrade or re-enable an owned package: it backs up
-the previous files, verifies the original memory and installs the new version.
-
-## Files, coding and troubleshooting
-
-| Situation | What to check |
+| Problem | What to try |
 | --- | --- |
-| SSH timeout; E-Sys sees the car | ENET must be available to the OS running the utility. For a VM, check adapter assignment/bridging and whether NBT SSH is open. |
-| Missing media module | Select Bluetooth and play normal music before running the preflight. |
-| Pattern not found / ambiguous | This firmware's code is not recognized. No full patch is applied. |
-| `PACKAGE_REFUSED` / `FIRMWARE_REFUSED` | Installed files or vehicle firmware differ from the captured package. Investigate; do not bypass the guard. |
-| Works manually, not after restart | Check the three persistent FDL settings and the plugin/boot logs. |
-| After FDL/VO coding | Package files may remain, but coding can reset the three settings and prevent plugin loading. Check them again. |
-| After a firmware update | The old installation is expected to refuse changed modules. A fresh compatibility analysis and test are required. |
+| Window closes immediately | Run the command from the launch table in a terminal in the extracted folder. Check your Python version and internet connection for setup. |
+| No cars found | Wait for iDrive, check both cable ends and the adapter. Allow local network access when prompted. Press Enter to rescan. |
+| Missing media module or `WAITING_FOR_MEDIA` | Select Bluetooth audio, play music and press Enter to refresh status. |
+| No autostart install option | Check that you are in the original folder, entered your test result and completed manual rollback. |
+| Compatibility or integrity check failed | Stop. Keep all checks enabled. If the download is damaged, extract a fresh copy separately and retain the original folder for rollback. |
+| Patch did not start after a restart | Press `S` and check the three FDL settings. Vehicle coding may reset them. |
 
-Vehicle downloads, host keys and test logs stay under ignored `.local/`.
-Do not post that whole folder in a public issue. Share only relevant, redacted
-log excerpts. Persistent on-unit paths are:
+Keep `.local` private. It contains files from the car and connection details. Remove VINs, IP addresses and personal information before sharing log excerpts.
 
-```text
-/var/opt/hmi/data/rw/NbtBtAudioPatch
-/var/opt/hmi/data/rw/Plugins/NbtBtAudioPatch
-```
+## What has been tested
 
-Runtime logs are in `/fs/ram3/nbt-bt-plugin.log` and
-`/fs/ram3/nbt-bt-autostart/`. These are RAM files and disappear after a full reboot.
-The normal test does not capture Bluetooth HCI packets. Optional
-`--capture-iphone` requires a separately configured `pymobiledevice3` environment
-and iPhone logging setup; neither is needed for use.
+On one NBT running `002.017.007` the owner confirmed audio and screen response after [one diagnostic restart](docs/VEHICLE_TEST_2026-12-06.md). A display freeze previously occurred after extended parking. **Real vehicle sleep with V2 is still untested.** Automatic ENET login has been tested on a simulator and still needs a vehicle test.
 
-Developer build and test instructions: [DEVELOPMENT.md](docs/DEVELOPMENT.md).
-Attribution and noncommercial licensing: [NOTICE.md](NOTICE.md), [LICENSE](LICENSE).
+Anyone with a copy of this program can recover the activation data and SSH password. Connect ENET directly and use the program only on a vehicle you own or have permission to service.
+
+<details>
+<summary><strong>Advanced reference · commands, firmware and logs</strong></summary>
+
+Run commands from the program folder. Prefix each with `.\start.cmd` on Windows or `bash start.command` on macOS. For example, use `.\start.cmd doctor` or `bash start.command doctor` to check the computer. For first-time command-line access, run `pair` and verify the fingerprint before other vehicle operations.
+
+| Launcher argument | Action |
+| --- | --- |
+| `doctor` / `scan` | Check the computer / find vehicles without opening SSH |
+| `advanced` / `config` | Open the extended menu / show connection settings |
+| `pair` | Verify and save the NBT host key |
+| `check` | Check compatibility without modifying media processes |
+| `test` / `rollback` | Run the sound test / undo the manual patch |
+| `status` / `logs` | Show status / save logs |
+| `autostart install` | Install autostart after a successful test |
+| `autostart disable` | Disable autostart, roll back the patch and verify memory |
+| `autostart update` | Back up and upgrade or re-enable an existing installation |
+| `download` / `autostart prepare` | Download original media modules / prepare the package locally |
+
+To restrict discovery to one adapter, pass its local IP to `config --source-ip`. Use `config --source-ip auto` to clear the restriction. The `--host` option checks the expected head unit IP. The gateway has its own address.
+
+The program checks two modules from your NBT and verifies the running code before writing. It keeps the audio channel active during pause in `libNmeAvrcp.so` and blocks the pause timer’s call to `RequestPlay` in `NBTMediaMainApp`. The patch itself sends no Play or Pause command to the iPhone.
+
+| Original NBT firmware | Evidence |
+| --- | --- |
+| `002.009.067` | Both patterns found during offline analysis |
+| `002.017.007`, B114 | Patch and autostart tested on one car |
+| `002.049.003` | Only the audio pattern was found. Full patch refused |
+
+V2 logs in `/fs/ram3/nbt-bt-autostart/` disappear on a full restart. Use `logs` to save them before restarting. For `PACKAGE_REFUSED` or `FIRMWARE_REFUSED`, check for changes to installed files or firmware. A firmware update requires a new compatibility check.
+
+[Autostart V2 and upgrades](docs/AUTOSTART_V2.md) · [Validation and limits](docs/VALIDATION.md) · [QNX emulator](docs/NBT_EMULATOR_RESULTS.md) · [Build and tests](docs/DEVELOPMENT.md)
+
+</details>
+
+[Credits](NOTICE.md) · [Noncommercial license](LICENSE)
