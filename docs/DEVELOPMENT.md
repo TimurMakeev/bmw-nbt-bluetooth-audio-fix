@@ -82,6 +82,28 @@ Build results are placed under ignored `build/`. The generated
 the plugin uses the head unit's own `libAppFramework.A.so`. Do not deploy SDK
 libraries or substitute this stub for a BMW library.
 
+### Standalone loader build used for the Windows QNX retest
+
+The small C-only probe can also be built without a complete SDK. This path
+uses Zig 0.13.0 (Clang/LLD), an external header tree and the project's
+[minimal i386 entry point](../tools/loader_start.c). It is specific to this
+probe, which uses no constructors. The full SDK build above uses the normal CRT.
+The tested external header revision was `cc95df3543a1c481d4f8ad387e29f0d1ff0c87fe`
+of [OpenQNX](https://github.com/vocho/openqnx), with `trunk/lib/c/public` and
+`trunk/services/system/public` available locally. Supply your own permitted
+checkout. No third-party headers or guest libraries are included.
+
+```powershell
+py -3.13 -B tools\build_loader.py --zig .local\devtools\ziglang\zig.exe --openqnx .local\openqnx
+Get-FileHash build\loader_check
+```
+
+The temporary import library only describes the guest libc symbols used by
+the probe. Check their presence and the 80-byte `_Stderr` copy relocation
+against the target libc before using this build on a different system.
+Only `build/loader_check` is a deployable output. After replacing the probe
+and sealing the package, run the [isolated guest checks](NBT_EMULATOR_RESULTS.md).
+
 After reviewing/testing a new build, copy only these project payloads:
 
 ```bash

@@ -16,10 +16,15 @@ from verify_bundle import main as verify
 
 STARTUP = "proc/boot/.startupscript"
 BASELINE = "544ecfdf607c6d2e30a68b1b6e976ede97917231"
+PIN_MARKERS = ["PLUGIN_NOLOAD_PIN_OK_FACTORY_NOT_TESTED", "PLUGIN_LINKAGE_OK_FACTORY_NOT_TESTED"]
 PROBES = {
     "supervisor": ["SUPERVISOR_LOCK_EXEC_SELFTEST_OK"],
     "ram": ["SELFTEST_OK"],
-    "loader": ["PLUGIN_NOLOAD_PIN_OK_FACTORY_NOT_TESTED", "PLUGIN_LINKAGE_OK_FACTORY_NOT_TESTED"],
+    "loader": PIN_MARKERS,
+    "debug": PIN_MARKERS,
+    "relative": PIN_MARKERS,
+    "v2_on_v1": PIN_MARKERS,
+    "negative_loader": ["INVALID_PLUGINS_REJECTED"],
     "lock_cycle": ["LOCK_CYCLE_OK"],
     "refusal": ["PACKAGE_REFUSED"],
     "simulation": ["SIMULATION_OK"],
@@ -95,18 +100,20 @@ def prepare(source, out):
     return image
 
 
-def run(emulator, image, out):
+def run(emulator, image, out, cpus):
     import boot_experiment
     from run_hmi import virtual_apic_frequency
     apic = virtual_apic_frequency("whpx")
     print("WHPX APIC Hz", apic, flush=True)
     kernel = out / "probe.elf"
+    # QNX only privatizes the shared text page on this guest in SMP mode.
+    # Match both CPU counts. The helper must still refuse any shared page.
     boot_experiment.make_envelope(image, kernel, provide_memory=True, memory_layout="nbt-map",
-                                  startup_max_cpus=1, qemu_clock_adapter=True, qemu_apic_hz=apic)
+                                  startup_max_cpus=cpus, qemu_clock_adapter=True, qemu_apic_hz=apic)
     qemu = emulator / "work/emulation-tools/qemu-portable/qemu-system-x86_64.exe"
     serial = out / "serial.log"
     args = [str(qemu), "-machine", "pc", "-accel", "whpx,kernel-irqchip=on", "-cpu", "qemu32",
-            "-m", "512M", "-smp", "1", "-kernel", kernel.name, "-display", "none",
+            "-m", "512M", "-smp", str(cpus), "-kernel", kernel.name, "-display", "none",
             "-serial", "file:serial.log", "-monitor", "none", "-nic", "none", "-no-reboot"]
     with (out / "qemu.log").open("wb") as log:
         child = subprocess.Popen(args, cwd=out, stdin=subprocess.DEVNULL, stdout=log, stderr=log)
@@ -124,6 +131,9 @@ def run(emulator, image, out):
     lines = serial.read_text(errors="replace").splitlines() if serial.exists() else []
     print("\n".join(line for line in lines if line.startswith(("RESULT ", "PROBE_", "CPU:", "APPLY ",
                   "SELFTEST", "PLUGIN_", "SUPERVISOR_", "LOCK_", "PACKAGE_", "PRIVATE_CODE_PAGE", "SIM"))))
+    if not any(line.startswith(f"Processor{cpus}:") for line in lines):
+        print("Requested CPU topology not observed in pidin info")
+        return False
     return check_results(lines)
 
 
@@ -153,6 +163,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--emulator", type=Path, required=True)
     parser.add_argument("--ifs", type=Path, required=True)
+    parser.add_argument("--cpus", type=int, choices=(1, 2), default=2,
+                        help="Use 2 for SMP. A single CPU reproduces the shared-page refusal.")
     args = parser.parse_args()
     verify()
     emu = args.emulator.resolve(strict=True)
@@ -166,7 +178,7 @@ def main():
         image = prepare(args.ifs.resolve(strict=True), Path(work))
         (Path(work) / "manifest.json").replace(out / "manifest.json")
         try:
-            passed = run(emu, image, Path(work))
+            passed = run(emu, image, Path(work), args.cpus)
         finally:
             for name in ("serial.log", "qemu.log"):
                 path = Path(work) / name

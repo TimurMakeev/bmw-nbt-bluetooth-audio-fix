@@ -1,10 +1,12 @@
 # Current status: autostart V2, 2026-12-06
 
-**QNX emulator preflight failed on `003_009_004`.** The supervisor lock survived
-exec and was released on process death. The V2 loader returned 4 with both plugin
-versions. Both RAM helpers returned 1 on their own test child. The unmodified
-HMI responded to input. The plugin factory was never called. Generation changes
-and incomplete rollback were exercised with simulated media only.
+**All three isolated probes passed on QNX 6.5 SMP, `003_009_004`.** The
+supervisor lock survived exec and was released on process death. Two vCPUs
+let the unchanged RAM helper obtain a private page and verify restoration.
+The one-vCPU control still correctly refused a shared page. The rebuilt loader
+verified the same descriptor after both handles were closed using NOLOAD.
+The unmodified HMI responded to input. The plugin factory was never called.
+Generation changes and incomplete rollback were exercised with simulated media only.
 See the [guest results and reproduction commands](NBT_EMULATOR_RESULTS.md).
 
 The historical vehicle test below covered one diagnostic reboot, not repeated

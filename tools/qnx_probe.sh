@@ -27,6 +27,13 @@ echo RESULT v1_on_v1 $?
 echo RESULT v1_on_v2 $?
 ./loader_check ./v1-libNbtBtAudioPatch.so
 echo RESULT v2_on_v1 $?
+./loader_check /boot/lib/libm.so.2
+invalid=$?
+./loader_check /probe/no-plugin-here.so
+missing=$?
+echo "NEGATIVE_LOADER invalid=$invalid missing=$missing"
+test "$invalid" = 3 && test "$missing" = 2 && echo INVALID_PLUGINS_REJECTED
+echo RESULT negative_loader $?
 
 # A stand-in shell tests only lock ownership and exit. No media writer.
 P=/var/opt/hmi/data/rw/NbtBtAudioPatch

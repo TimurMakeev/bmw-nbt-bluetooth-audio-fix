@@ -27,6 +27,9 @@ old package locally and on the unit, verifies rollback, replaces only project
 files, and starts the new supervisor. **A normal NBT restart is required to load
 the new HMI plugin.** The command does not restart the head unit. See the
 [technical notes](docs/AUTOSTART_V2.md) (Russian).
+The [QNX emulator results](docs/NBT_EMULATOR_RESULTS.md) cover the isolated
+loader, supervisor and child-process memory tests. HMI factory and vehicle
+sleep/wake validation remain open.
 
 ## Compatibility comes from the code, not a version number
 
