@@ -13,7 +13,7 @@ def main():
         if hashlib.sha256((HERE/name).read_bytes()).hexdigest() != digest:
             raise SystemExit('Bundle checksum mismatch: '+name)
     for name in ('ram_patch.experimental', 'status_trace.experimental',
-                 'autostart/loader_check', 'autostart/fs_util'):
+                 'autostart/loader_check', 'autostart/fs_util', 'autostart/supervisor'):
         meta = elf(HERE/name)
         if meta['needed'] != ['libc.so.3'] or meta['interpreter'] != '/usr/lib/ldqnx.so.2':
             raise SystemExit('Unexpected ELF dependencies: '+name)

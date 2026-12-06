@@ -6,7 +6,7 @@ from run import Session
 
 def main(settings=None):
     DATA.mkdir(mode=0o700, exist_ok=True)
-    print('Подключите свою NBT по ENET и предварительно откройте SSH.')
+    print('Подключите свою NBT по ENET. При закрытом порте программа запросит открытие SSH.')
     with Session(DATA, settings=settings) as session:
         session.connect(first_use=True)
         print('Подключение к QNX проверено. Ключ сохранён: '+str(session.known))

@@ -19,13 +19,14 @@ def write_text(path, text):
 
 @dataclass(frozen=True)
 class Settings:
-    host: str = '169.254.199.99'
+    host: str = 'auto'
     port: int = 22
     user: str = 'root'
     source_ip: str = ''
 
     def __post_init__(self):
-        ipaddress.IPv4Address(self.host)
+        if self.host != 'auto':
+            ipaddress.IPv4Address(self.host)
         if self.source_ip:
             ipaddress.IPv4Address(self.source_ip)
         if type(self.port) is not int or not 1 <= self.port <= 65535:
@@ -74,52 +75,87 @@ def crc(data):
     return [str(value ^ 0xffffffff).encode('ascii'), str(len(data)).encode('ascii')]
 
 
-def windows_adapters(text):
-    """Parse PowerShell JSON independently of the OS display language."""
+@dataclass(frozen=True)
+class Adapter:
+    name: str
+    ip: str
+    prefix: int
+    index: int
+
+    @property
+    def network(self):
+        return ipaddress.IPv4Network((self.ip, self.prefix), strict=False)
+
+    def bind(self, sock):
+        if self.index and sys.platform == 'darwin':
+            sock.setsockopt(socket.IPPROTO_IP, getattr(socket, 'IP_BOUND_IF', 25), self.index)
+        if self.index and sys.platform == 'win32':
+            # Winsock IP_UNICAST_IF takes the interface index in network byte order.
+            sock.setsockopt(socket.IPPROTO_IP, getattr(socket, 'IP_UNICAST_IF', 31),
+                            self.index.to_bytes(4, 'big'))
+        sock.bind((self.ip, 0))
+
+
+def windows_interfaces(text):
     rows = json.loads(text.lstrip('\ufeff') or '[]')
     if isinstance(rows, dict):
         rows = [rows]
+    return [Adapter(str(row['InterfaceAlias']), str(ipaddress.IPv4Address(row['IPAddress'])),
+                    int(row['PrefixLength']), int(row['InterfaceIndex']))
+            for row in rows if 0 < int(row['PrefixLength']) <= 30]
+
+
+def mac_interfaces(ports, config):
+    labels = {dev: label.lower() for label, dev in
+              re.findall(r'^Hardware Port: (.+)\nDevice: (\S+)', ports, re.M)}
     found = []
-    for row in rows:
-        ip = str(ipaddress.IPv4Address(row['IPAddress']))
-        if ipaddress.IPv4Address(ip).is_link_local:
-            found.append((str(row['InterfaceAlias']), ip))
-    return sorted(set(found))
+    for block in re.split(r'\n(?=\S)', config):
+        name = block.partition(':')[0]
+        label = labels.get(name, '')
+        wired = re.search(r'ethernet|\blan\b|gbe|10/100/1000', label)
+        # Some USB NIC hardware ports only expose the chipset model as a name.
+        if not wired and not (label and re.search(r'media:.*\d+base', block, re.I)):
+            continue
+        if re.search(r'wireless|wlan|wi-fi', label):
+            continue
+        if not re.search(r'^\s*status: active\s*$', block, re.M):
+            continue
+        for ip, mask in re.findall(r'^\s*inet ([0-9.]+) netmask (0x[0-9a-fA-F]+)', block, re.M):
+            prefix = ipaddress.IPv4Network((ip, str(ipaddress.IPv4Address(int(mask, 16)))), strict=False).prefixlen
+            if 0 < prefix <= 30:
+                found.append(Adapter(name, ip, prefix, socket.if_nametoindex(name)))
+    return found
 
 
-def adapters():
+def wired_interfaces():
     if sys.platform == 'darwin':
-        # Reuse the proven macOS hardware-port identification, without its
-        # former single-interface restriction. The socket binds to that NIC.
         ports = subprocess.run(['/usr/sbin/networksetup', '-listallhardwareports'],
                                capture_output=True, text=True, check=True, timeout=10).stdout
-        labels = {dev: label for label, dev in re.findall(r'^Hardware Port: (.+)\nDevice: (\S+)', ports, re.M)}
         config = subprocess.run(['/sbin/ifconfig', '-a'], capture_output=True,
                                 text=True, check=True, timeout=10).stdout
-        found = []
-        for block in re.split(r'\n(?=\S)', config):
-            interface = block.partition(':')[0]
-            label = labels.get(interface, '').lower()
-            addr = re.search(r'^\s*inet (169\.254\.\d+\.\d+)\b', block, re.M)
-            wired = ('ethernet' in label or 'lan' in label) and not ('wireless' in label or 'wlan' in label)
-            if addr and wired and re.search(r'^\s*status: active\s*$', block, re.M):
-                found.append((interface, addr[1]))
-        return sorted(set(found))
+        return mac_interfaces(ports, config)
     if sys.platform == 'win32':
         command = ("[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new(); "
+                   "$wired = @(Get-NetAdapter -Physical -ErrorAction Stop | "
+                   "Where-Object { $_.Status -eq 'Up' -and $_.InterfaceType -eq 6 } | "
+                   "Select-Object -ExpandProperty InterfaceIndex); "
                    "@(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction Stop | "
-                   "Where-Object { $_.AddressState -eq 'Preferred' -and $_.IPAddress -like '169.254.*' } | "
-                   "Select-Object InterfaceAlias,IPAddress) | ConvertTo-Json -Compress")
+                   "Where-Object { $_.AddressState -eq 'Preferred' -and $_.InterfaceIndex -in $wired } | "
+                   "Select-Object InterfaceAlias,IPAddress,PrefixLength,InterfaceIndex) | ConvertTo-Json -Compress")
         executable = str(Path(os.environ.get('SystemRoot', r'C:\Windows')) / 'System32/WindowsPowerShell/v1.0/powershell.exe')
         result = subprocess.run([executable, '-NoProfile', '-NonInteractive', '-Command', command],
                                 capture_output=True, text=True, encoding='utf-8', check=True, timeout=15)
-        return windows_adapters(result.stdout.strip())
+        return windows_interfaces(result.stdout.strip())
     return []
+
+
+def adapters():
+    return sorted({(a.name, a.ip) for a in wired_interfaces()})
 
 
 def connection_socket(settings, timeout=6):
     interface, source = '', settings.source_ip
-    if ipaddress.IPv4Address(settings.host).is_link_local or source:
+    if settings.host == 'auto' or ipaddress.IPv4Address(settings.host).is_link_local or source:
         # Explicit source still works if enumeration is unavailable.
         try:
             candidates = adapters()
@@ -137,6 +173,8 @@ def connection_socket(settings, timeout=6):
             raise RuntimeError('Найдено несколько ENET-адресов. Выберите свой через config --source-ip.')
         elif sys.platform in ('darwin', 'win32'):
             raise RuntimeError('Активный ENET не найден. Подключите кабель или задайте локальный IP через config --source-ip.')
+    if settings.host == 'auto':
+        raise RuntimeError('Сначала выберите автомобиль по ENET.')
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
         sock.settimeout(timeout)

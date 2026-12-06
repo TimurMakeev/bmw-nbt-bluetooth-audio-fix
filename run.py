@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Persistent, reversible NBT RAM test; run only with the car parked."""
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -79,6 +80,26 @@ class Session(Connection):
         (self.folder/name).write_bytes(r.stdout+r.stderr)
 
 
+@contextmanager
+def operation_session(folder, settings, connected=None):
+    """Reuse a verified menu connection, with a fresh staging path per operation."""
+    if connected is None:
+        with Session(folder, settings=settings) as session:
+            session.connect()
+            yield session
+        return
+    if not connected.transport or not connected.transport.is_authenticated():
+        raise RuntimeError('Связь с NBT потеряна. Подключитесь повторно.')
+    old_folder, old_remote = connected.folder, connected.remote
+    try:
+        connected.folder = folder
+        connected.remote = '/fs/ram3/nbt-ram-'+folder.name
+        (folder/'connection.json').write_text(json.dumps(connected.identity, indent=2)+'\n', encoding='utf-8')
+        yield connected
+    finally:
+        connected.folder, connected.remote = old_folder, old_remote
+
+
 def trace_capture(session, folder, phase):
     """One minute of raw status collection; this never stops the patch."""
     command = shlex.quote(session.remote+'/status_trace')+' 60'
@@ -153,7 +174,7 @@ def rollback(session, recovery, helper):
     raise RuntimeError('Откат пока не подтверждён. Сохранены журналы; не запускай второй тест и не удаляй lock.')
 
 
-def main(argv=None, settings=None):
+def main(argv=None, settings=None, connected=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--mode',choices=['both','timer','audio'],default='both')
     p.add_argument('--check-only',action='store_true',help='Проверить без изменения медиапроцессов')
@@ -173,13 +194,12 @@ def main(argv=None, settings=None):
         if not (DATA/'active-session.json').is_file():
             raise RuntimeError('Нет active-session.json с планом запуска; автоматический откат без него запрещён')
         recovery=json.loads((DATA/'active-session.json').read_text(encoding='utf-8'))
-    print('ENET и открытый SSH нужны для запуска/отката; автомобиль должен стоять.\n'
+    print('Для запуска и отката нужен ENET. Автомобиль должен стоять.\n'
           'Патч меняет только память процессов, без SWFL и автозапуска.',flush=True)
     folder=Path(tempfile.mkdtemp(prefix=datetime.now().strftime('test-%Y%m%d-%H%M%S-'),dir=DATA))
     capture=capturelog=None
-    with Session(folder, settings=settings) as s:
+    with operation_session(folder, settings, connected) as s:
         try:
-            s.connect()
             if a.rollback:
                 rollback(s,recovery,helper)
                 return
@@ -242,8 +262,6 @@ def main(argv=None, settings=None):
                 print('HCI-пакеты: исходящих ACL '+str(counts.get('2',0))+', входящих ACL '+str(counts.get('3',0)),flush=True)
                 if not counts.get('2') or not counts.get('3'):
                     print('Полноценный HCI-захват не подтверждён; отсутствие Play по нему утверждать нельзя.',flush=True)
-            try:s.close()
-            except (OSError,subprocess.SubprocessError):pass
             print('Материалы: '+str(folder),flush=True)
 
 

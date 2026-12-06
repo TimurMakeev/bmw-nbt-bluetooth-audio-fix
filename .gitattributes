@@ -4,3 +4,4 @@
 *.zip binary
 autostart/fs_util binary
 autostart/loader_check binary
+resources/*.bin binary

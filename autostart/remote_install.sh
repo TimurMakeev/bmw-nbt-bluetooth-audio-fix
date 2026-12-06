@@ -27,7 +27,7 @@ verify() {
 }
 verify || { echo STAGE_CHECKSUM_FAILED; exit 3; }
 mkdir "$A" "$B"
-for f in owner.txt ram_patch fs_util boot.sh plan.txt plan.json vehicle.cksum package.cksum plugin.manifest.original installation.json; do
+for f in owner.txt ram_patch fs_util supervisor autostart.version boot.sh plan.txt plan.json vehicle.cksum package.cksum plugin.manifest.original installation.json; do
     cp "$S/runtime/$f" "$A/$f"
     cmp -s "$S/runtime/$f" "$A/$f" || exit 3
 done
@@ -35,7 +35,7 @@ for f in libNbtBtAudioPatch.so NbtBtAudioPatch.xml NbtBtAudioPatch_ALL_Texts.zip
     cp "$S/plugin/$f" "$B/$f"
     cmp -s "$S/plugin/$f" "$B/$f" || exit 3
 done
-chmod 700 "$A" "$A/ram_patch" "$A/fs_util" "$A/boot.sh"
+chmod 700 "$A" "$A/ram_patch" "$A/fs_util" "$A/supervisor" "$A/boot.sh"
 chmod 755 "$B" "$B/libNbtBtAudioPatch.so"
 chmod 644 "$B/NbtBtAudioPatch.xml" "$B/NbtBtAudioPatch.manifest" "$B/NbtBtAudioPatch_ALL_Texts.zip" "$B/NbtBtAudioPatch_ALL_Images.zip"
 # No enabled marker exists until both complete directories are published.

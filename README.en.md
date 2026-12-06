@@ -8,6 +8,84 @@ iPhone voice messages / short videos and the unwanted playback request about
 BMW media binaries is involved. Optional autostart installs this project's own
 files in the writable HMI data directory.
 
+## Connect to your car
+
+Park, switch on NBT and connect ENET. From the program directory run
+**`./start.command` on macOS** or **`.\start.cmd` in Windows PowerShell**.
+To test the connection, reach the status screen and press **0** to exit.
+Selection can open SSH. It does not install, upgrade or remove the patch.
+
+1. Discovery shows the last seven VIN characters when available, gateway IP and
+   wired adapter. Press Enter for a single car or enter the vehicle number.
+   Until selection only discovery runs. Press 0 or q to cancel.
+2. The program checks the head unit type and reads its own IP. EVO and unknown
+   units are refused. An explicit refusal on TCP 22 triggers one activation
+   attempt. An open port skips activation. A timeout or a broken network stops the
+   attempt. The diagnostic acknowledgement alone does not establish SSH login.
+3. On first use verify the fingerprint independently before typing `yes`.
+   The program signs in as root and shows patch status automatically.
+   The normal `pair` mechanism saves the key after login and QNX verification.
+   A changed host key stops the connection before the password is read or sent.
+4. The status screen offers a RAM test for a clean car. Confirm audible success
+   before installing autostart. Manual sessions use the saved rollback plan.
+   Disabling autostart verifies restoration and leaves the files inactive.
+   An existing disabled package can be re-enabled by a backed-up V2 update.
+   Confirm changes with `да` (Russian for yes). Exiting leaves a running patch active.
+5. Enter refreshes status, S shows details, B returns to vehicle selection.
+   After a normal restart wait for NBT to boot, then press R or launch again.
+   Discovery, diagnostics and login run again. The tool never restarts NBT or
+   repeats interrupted writes. Check status before deciding whether to retry.
+
+The status screen distinguishes startup permission from current RAM activity.
+It checks the process, lock, supervisor state and both application records in
+the current log for evidence of activity and restoration. It cannot verify sound
+or the actual instruction bytes. Leave unknown locks in place.
+
+### Automatic login
+
+Extract the complete archive, including `resources/`. No authorization server,
+separate decryption key or files from another computer are needed. Initial Python
+dependency installation requires internet access. Vehicle operations work offline.
+
+Automatic root login on port 22 requires an identified original NBT and a
+verified SSH host key. A custom user or port triggers a hidden password prompt.
+A damaged bundle or failed login stops the operation. Replace a damaged download
+with a clean copy instead of changing the integrity manifest.
+
+**Security limitation.** Anyone who has the program can recover the activation
+data and SSH password. Verify the host key, connect directly over ENET and
+use the program only on your own car or with permission from the owner.
+
+The new ENET integration still needs an actual vehicle test.
+
+## Autostart V2 — one vehicle restart verified
+
+On December 6, V2 automatically applied both patches after a diagnostic NBT
+restart. The owner confirmed voice messages, Reels and responsive HMI before
+and after that restart. Actual vehicle sleep remains untested. See the
+[vehicle test record](docs/VEHICLE_TEST_2026-12-06.md) (Russian).
+
+The original release was followed by reports of a frozen display and loss of
+the patch after sleep. The actual freeze cause remains unconfirmed. V2 moves
+launch work out of the HMI callback, supervises media process generations, and
+refuses new writes during an unresolved rollback. Offline tests passed; actual
+NBT sleep/wake testing is still required.
+
+To upgrade an existing owned installation, connect ENET and select Bluetooth.
+
+```bash
+python bootstrap.py autostart update
+```
+
+On macOS, `./update-autostart.command` is equivalent. The updater backs up the
+old package locally and on the unit, verifies rollback, replaces only project
+files, and starts the new supervisor. **A normal NBT restart is required to load
+the new HMI plugin.** The command does not restart the head unit. See the
+[technical notes](docs/AUTOSTART_V2.md) (Russian).
+In [two QNX emulator runs](docs/NBT_EMULATOR_RESULTS.md), HmiMain3D loaded
+the plugin and its worker restarted the supervisor. The menu responded
+throughout both tests. Vehicle sleep/wake validation remains open.
+
 ## Compatibility comes from the code, not a version number
 
 There is **no firmware version or whole-file hash allowlist**. The planner reads
@@ -27,8 +105,8 @@ outside this project.
 | Original NBT `002.049.003` | Found at a different address | Not found | Full patch refused; different timer logic needs investigation |
 
 The public helper adds support for a relocated, identical audio block. That
-generalization is tested offline; this newly built helper has not yet been
-tested on a vehicle. See [validation and limitations](docs/VALIDATION.md).
+generalization is tested offline; the current helper also passed one vehicle
+test and diagnostic reboot on `002.017.007`. See [validation and limitations](docs/VALIDATION.md).
 
 ## What changes
 
@@ -48,10 +126,8 @@ running media processes: test it while parked and keep the rollback command hand
 - **Windows 10/11 or macOS**, Python **3.10+** (3.12 recommended) and ENET.
   On Windows use 64-bit x64 Python. Windows ARM can run x64 Python through
   emulation; native Windows ARM Python is not validated in this release.
-- Original NBT with **SSH already opened** and its root password. SSH unlocking,
-  passwords and activation tools are not included.
-- The default address is `169.254.199.99:22`. Change the target, port or local
-  ENET source IP through the menu or `config`, without editing source files.
+- Original NBT. Automatic root login is included. The gateway supplies the head unit IP.
+  Custom SSH ports must already be open.
 - An iPhone paired to BMW by Bluetooth. Select Bluetooth and play ordinary music
   before testing so the media library is loaded. A phone-to-computer USB cable
   is not needed for the normal test.
@@ -62,7 +138,7 @@ transfers and verification logic.
 
 ## 1. Download and open the menu
 
-Download and extract **Code → Download ZIP**, or clone:
+Download the version containing `resources/` via **Code → Download ZIP** and extract the whole archive, or clone the repository.
 
 ```text
 git clone https://github.com/TimurMakeev/bmw-nbt-bluetooth-audio-fix.git
@@ -86,6 +162,8 @@ Select a newer installed interpreter explicitly when needed, for example
 verifies the package; subsequent launches open the Russian-language menu.
 Internet is needed for initial setup, not for later vehicle operations.
 
+Run `python bootstrap.py advanced` for the extended menu.
+
 | Menu item | Action |
 | --- | --- |
 | 1 | Check Python, package integrity and local ENET interfaces without SSH login |
@@ -97,36 +175,39 @@ Internet is needed for initial setup, not for later vehicle operations.
 | 7–8 | Install or disable autostart |
 | 9–10 | Download diagnostic logs or original media modules |
 | 11 | Prepare an autostart package locally from a successful test |
-| 12 | Configure target address, port, user and local ENET source IP |
+| 12 | Upgrade the installed autostart package with a backup |
+| 13 | Configure target address, port, user and local ENET source IP |
 
 Selecting an action runs it. Autostart installation still requires a successful
-test. Item 0 or closing the menu does not undo an active patch. Each new SSH
-connection asks for the password without echoing or saving it.
+test. Item 0 or closing the menu does not undo an active patch. The program
+signs in automatically on each new connection.
 
 All actions are also available as commands. Below, `python` means your Python
 3.10+ command: typically `python3` on macOS or `py -3` on Windows. For example:
 
 ```text
 python bootstrap.py doctor
-python bootstrap.py config --host 169.254.199.99 --port 22
+python bootstrap.py scan
+python bootstrap.py config --host auto --port 22
 python bootstrap.py config --source-ip 169.254.10.20
 python bootstrap.py config --source-ip auto
 ```
 
 `169.254.10.20` is an example of the **computer's** ENET address, not the NBT
-address. Use your actual adapter IP from diagnostics. If multiple candidates
-exist, the utility requires an explicit source IP instead of guessing. Settings
-are stored in `.local/config.json`; passwords are not stored there.
+address. Use `--source-ip` to restrict discovery to one adapter. `--host` checks
+the expected head unit IP against the diagnostic response. Set either to `auto`
+to clear it. Settings are stored in `.local/config.json`. Help, `doctor`, `scan`,
+`config` and `autostart prepare` never open SSH. The scan uses discovery only.
 
-Connect ENET, switch the vehicle on while parked and open NBT SSH using your
-existing method. Then register its SSH key:
+For command-line use, connect ENET while parked and register the key before
+the first vehicle operation.
 
 ```bash
 python bootstrap.py pair
 ```
 
-Check the fingerprint shown by SSH before accepting it. Enter the NBT password
-when SSH asks; it is not saved by these scripts. Subsequent connections require
+Check the fingerprint shown by SSH before accepting it. The program
+signs in automatically. Subsequent connections require
 the saved key. A changed key is refused; do not blindly delete it to silence an error.
 
 ## 2. Check compatibility without patching media processes
@@ -215,14 +296,14 @@ It checks the test records, helper checksum and current vehicle modules,
 performs an isolated plugin linkage check, then installs its own package.
 The `enabled` marker is created last. An existing installation is not overwritten.
 
-The installer does not restart NBT. After a normal NBT restart, reopen SSH,
+The installer does not restart NBT. After a normal NBT restart,
 select Bluetooth, play music and check:
 
 ```bash
 python bootstrap.py status
 ```
 
-Look for `FACTORY_ENTER`, `BASE_CONSTRUCTED`, `BOOT_SPAWNED`, `SELFTEST_OK`,
+For V2, look for `AUTOSTART_V2_ENTRY`, `WORKER_ALIVE`, `SELFTEST_OK`,
 both `APPLY ... OK` lines and `PATCH_ACTIVE_UNTIL_MANUAL_ROLLBACK`, without a
 later restore/failure. `WAITING_FOR_MEDIA` means the script is waiting for the
 original media code to become available. Test a long voice message again.
@@ -231,12 +312,14 @@ After installation, the head unit starts the patch itself; the laptop and an
 open SSH service are not required for subsequent startup. Applying the patch
 may take a few seconds after Bluetooth becomes available. The boot script
 checks the installed package and the exact vehicle files captured at install,
-then performs at most one apply attempt per NBT boot. It does not automatically
-reapply after a media process crash within the same boot.
+then waits for stable original instructions and process identities. A clean
+rollback permits a new session. Failed attempts block the same generation;
+unresolved rollback blocks every generation. A fresh PID/start time permits
+rechecking after the prior guard has finished.
 
 ## 5. Disable autostart and undo the live patch
 
-Reconnect ENET and open SSH. Select Bluetooth so that the original code can
+Reconnect ENET. Select Bluetooth so that the original code can
 be checked, then run:
 
 ```bash
@@ -255,8 +338,9 @@ the three FDL settings are not changed. `DISABLED_BUT_MEMORY_CHECK_FAILED` means
 future startup was disabled but the current memory check was not confirmed —
 do not describe that result as a fully verified rollback.
 
-There is no automatic update/re-enable command in this release. A retained
-installation is deliberately not overwritten by `autostart install`.
+`autostart install` does not overwrite an existing installation. Use the explicit
+`autostart update` command to upgrade or re-enable an owned package: it backs up
+the previous files, verifies the original memory and installs the new version.
 
 ## Files, coding and troubleshooting
 

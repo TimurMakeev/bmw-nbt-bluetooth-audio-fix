@@ -18,3 +18,7 @@ NBTMediaMainApp*
 libNmeAvrcp.so*
 libc.so*
 *.log
+nbt-access.json
+nbt-ssh-password
+nbt-access.enc
+nbt-ssh-password.enc

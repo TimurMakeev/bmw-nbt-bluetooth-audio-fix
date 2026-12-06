@@ -17,10 +17,12 @@ Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky
 This repository includes the project's own QNX executables and a small set of
 instruction signatures needed to identify the patch sites. It does not include
 complete BMW firmware images, BMW/Cinemo/QNX runtime libraries, SDK headers,
-vehicle dumps, SSH credentials, license activators or SSH-unlocking software.
+vehicle dumps or license activators. The portable build contains reversible
+ENET activation and SSH login records. Anyone with a copy can recover those
+credentials. Only use it on a vehicle you own or have permission to service.
 The executables dynamically use libraries already present on the head unit.
 
-lzokay, Paramiko and Unicorn are separately installed development/runtime dependencies;
+lzokay, Paramiko, cryptography and Unicorn are separately installed development/runtime dependencies;
 their upstream licenses apply. They are not vendored here.
 
 BMW and iDrive are trademarks of BMW AG. QNX and other product names belong to

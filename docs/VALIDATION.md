@@ -1,3 +1,83 @@
+# Current status: autostart V2, 2026-12-06
+
+**V2 now passed one real NBT diagnostic reboot on `002.017.007`.** A vehicle-only
+identity-output defect was fixed before successful application: private/anonymous
+mapping diagnostics now go to stderr in `--identity` mode. The strict generation
+comparison and native write/restore guards remain unchanged. The new regression
+test failed before the fix and passed afterward; all 43 autostart tests passed.
+The vehicle passed the loader, lock and native self-tests, both patches applied,
+and the new HMI plugin automatically launched a single supervisor after reboot.
+The owner confirmed voice messages, Reels and responsive HMI before and after
+that restart. Deep sleep and long parking remain untested. See the
+[vehicle record and remaining checks](VEHICLE_TEST_2026-12-06.md).
+
+**All three isolated probes passed on QNX 6.5 SMP, `003_009_004`.** The
+supervisor lock survived exec and was released on process death. Two vCPUs
+let the unchanged RAM helper obtain a private page and verify restoration.
+The one-vCPU control still correctly refused a shared page. The rebuilt loader
+verified the same descriptor after both handles were closed using NOLOAD.
+In two separate graphical QNX boots, HmiMain3D loaded the V2 plugin through
+its factory. The same HMI worker launched the supervisor twice, 15 seconds
+apart, after the test terminated the first lock owner. Down/Up changed the
+selection before, during and after recovery. All nine frames per run matched
+the unmodified menu. Both supervisors reached `WAITING_FOR_MEDIA`.
+In a separate lifecycle test a guest-only adapter invoked the shipped factory
+with BMW's dispatcher and bundles. Each HMI process completed two destroy and
+recreate cycles before the adapter handed the last instance to BMW. A forced
+HMI restart within the same QNX boot left one supervisor and one lock owner
+with an unchanged PID across four process snapshots. The plugin logged a
+single spawn in total and one worker heartbeat per HMI process. The host
+reconnected the renderer and input devices between HMI processes. All six
+menu frames matched the baseline.
+In the separate `--manager` profile, the original BMW HMIControl service
+handled two PluginUnload/PluginLoad cycles per boot in two fresh VMs with the shipped
+manifest and library. No factory adapter was present. A separate read-only
+process verified the instance was cleared and restored twice while the
+library remained pinned. A repeated unload returned error 04 as expected.
+The same HMI and supervisor stayed alive within each boot. The menu matched
+all three baseline frames after the final reload in both runs.
+
+The `--sleep` profile exercised three virtual display off/on cycles in one
+QNX boot, each with a four-second QEMU pause retaining RAM. The guest reported
+input disabled and ready again each time. Down/Up moved the selection to Radio
+and back to Multimedia after every wake. The same lock owner handled one
+synthetic media session per cycle and returned to waiting. Seven process
+snapshots showed one HMI and one supervisor. This simulation does not exercise
+hardware standby, ignition, real Bluetooth processes or audio.
+
+Generation changes and incomplete rollback were exercised with simulated media only.
+See the [guest results and reproduction commands](NBT_EMULATOR_RESULTS.md).
+
+The historical vehicle test below covered one diagnostic reboot, not repeated
+sleep/wake cycles. Subsequent use produced a frozen display and later loss of
+the patch. The specific freeze cause remains unconfirmed. Do not interpret
+that historical test as validation of continuous autostart reliability.
+
+V2 is built for QNX 6.5 x86 and has offline lifecycle, lock ownership, generation,
+rollback-blocking and upgrade transaction tests. The HMI host test deliberately
+blocks spawn, destroys/recreates the app and closes the original DLL handle;
+it verifies callbacks return and the sole worker remains in a pinned image.
+BMW framework calls are mocked there; actual HMI/QNX behavior is not emulated.
+The real QNX lock/exec and loader-pin probes run on the unit before an upgrade.
+Native media writes retain the prior stop/write/restore algorithm and context
+guards. New generation gates and read-only active-context checks do not certify
+sleep/wake behavior. A real vehicle sleep/wake test is still required.
+
+Final local verification on macOS: 42 autostart/lifecycle/upgrade tests and 38
+portable/planner/SSH/x86-execution tests passed (80 total). The host lifecycle
+test returned from creation/destruction while its mocked spawn was blocked.
+QNX binaries were rebuilt, ELF dependencies and all libc imports were checked
+against the saved vehicle libc; BMW framework imports remain unchanged.
+The saved `002.017.007` modules produce exactly the installed replacement plan,
+and the updater accepts the actual saved V1 package manifest. Fourteen native
+context/stop/write/restore/guardian functions are unchanged from the baseline.
+Bundle integrity, shell syntax, local manual links and offline bootstrap setup
+passed. The local Windows autostart suite passed 10 tests and skipped 32.
+Further vehicle validation, especially actual sleep/wake cycles, remains open.
+
+See [the V2 operating notes](AUTOSTART_V2.md). The sections below document
+previous versions and are not test results for V2.
+
 # Validation record / Что проверено
 
 ## Vehicle evidence — original patch
@@ -20,7 +100,7 @@ This verifies a restart, not every possible long-sleep/power-loss cycle, phone
 model, phone OS version, call/Siri interaction or firmware variant. Raw private
 vehicle logs and identifiers are not published here.
 
-## Public generalized build
+## Historical public generalized build, before the V2 vehicle test
 
 The public planner has no whole-file hash/version allowlist. It locates the
 same reviewed instruction signatures and validates their links. The native

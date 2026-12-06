@@ -10,14 +10,17 @@ def main():
     # Explicit file allowlist prevents local vehicle files from entering the manifest.
     names = '''ram_patch.c ram_patch.experimental audio_payload.h status_trace.c
 status_trace.experimental run.py prepare.py validate.py
-host.py ssh_transport.py nbt.py bootstrap.py requirements.txt
+host.py enet.py private_access.py patch_state.py ssh_transport.py nbt.py bootstrap.py requirements.txt start.cmd start.command
+resources/nbt-access.bin resources/nbt-ssh-password.bin
 ssh_setup.py run.command rollback.command install-autostart.command
 disable-autostart.command status-autostart.command pair.command
 autostart/boot.sh autostart/boot_plugin.cpp autostart/libNbtBtAudioPatch.so
 autostart/loader_check.c autostart/loader_check autostart/fs_util.c autostart/fs_util
 autostart/NbtBtAudioPatch.manifest autostart/NbtBtAudioPatch.xml
 autostart/NbtBtAudioPatch_ALL_Images.zip autostart/NbtBtAudioPatch_ALL_Texts.zip
-autostart/manage.py autostart/remote_install.sh autostart/remote_disable.sh'''.split()
+autostart/manage.py autostart/update.py autostart/remote_install.sh autostart/remote_disable.sh
+autostart/remote_update.sh autostart/paths.h autostart/supervisor.c autostart/supervisor
+update-autostart.command'''.split()
     digest = lambda n: hashlib.sha256((HERE/n).read_bytes()).hexdigest()
     payload = {n: digest(n) for n in ('ram_patch.experimental', 'status_trace.experimental')}
     (HERE/'payload-sha256.json').write_text(json.dumps(payload, indent=2)+'\n', encoding='utf-8', newline='\n')

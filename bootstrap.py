@@ -38,5 +38,7 @@ def main(argv=None):
 if __name__ == '__main__':
     try:
         sys.exit(main())
+    except KeyboardInterrupt:
+        sys.exit('Операция прервана. Проверьте состояние перед повторным запуском.')
     except (OSError, subprocess.SubprocessError) as exc:
         sys.exit('Не удалось запустить утилиту: '+str(exc))
