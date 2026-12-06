@@ -36,11 +36,12 @@ class HostTests(unittest.TestCase):
             with self.subTest(kwargs=kwargs), self.assertRaises(ValueError): host.Settings(**kwargs)
 
     def test_windows_adapter_json_single_array_and_bom(self):
-        row = dict(InterfaceAlias='Ethernet 2', IPAddress='169.254.2.3')
+        row = dict(InterfaceAlias='Ethernet 2', IPAddress='169.254.2.3', PrefixLength=16, InterfaceIndex=3)
         for value in (row, [row]):
-            self.assertEqual(host.windows_adapters('\ufeff'+json.dumps(value)), [('Ethernet 2', '169.254.2.3')])
-        self.assertEqual(host.windows_adapters(''), [])
-        self.assertEqual(host.windows_adapters('[{"InterfaceAlias":"Wi-Fi","IPAddress":"192.168.1.2"}]'), [])
+            self.assertEqual(host.windows_interfaces('\ufeff'+json.dumps(value)), [host.Adapter('Ethernet 2', '169.254.2.3', 16, 3)])
+        self.assertEqual(host.windows_interfaces(''), [])
+        row['PrefixLength'] = 32
+        self.assertEqual(host.windows_interfaces(json.dumps(row)), [])
 
     def test_ambiguous_enet_refused_before_socket_creation(self):
         with patch.object(host, 'adapters', return_value=[('a','169.254.1.1'),('b','169.254.1.2')]), patch.object(host.socket, 'socket') as sock:
@@ -91,7 +92,7 @@ class CliTests(unittest.TestCase):
             self.assertEqual(action.call_args.args[0],['disable'])
 
     def test_exit_menu_does_not_connect(self):
-        with patch('builtins.input',return_value='0'), patch.object(nbt.run,'Session') as session:
+        with patch('builtins.input',return_value='0'), patch('enet.scan',return_value=[]), patch.object(nbt.run,'Session') as session:
             nbt.menu(host.Settings())
             session.assert_not_called()
 

@@ -9,7 +9,9 @@ from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 
+import enet
 import run
+from patch_state import inspect_patch
 import ssh_setup
 import verify_bundle
 from autostart import manage
@@ -17,7 +19,7 @@ from host import DATA, Settings, adapters
 
 
 def common(parser):
-    parser.add_argument('--host', default=argparse.SUPPRESS, help='IPv4 головного устройства')
+    parser.add_argument('--host', default=argparse.SUPPRESS, help='Ожидаемый IPv4 ГУ или auto')
     parser.add_argument('--port', type=int, default=argparse.SUPPRESS, help='Порт SSH')
     parser.add_argument('--user', default=argparse.SUPPRESS, help='Пользователь SSH')
     parser.add_argument('--source-ip', default=argparse.SUPPRESS, help='Локальный IP ENET или auto')
@@ -29,6 +31,8 @@ def parser():
     commands = p.add_subparsers(dest='command')
     descriptions = {
         'menu': 'Интерактивное меню (также открывается без аргументов)',
+        'scan': 'Найти автомобили по ENET без открытия SSH',
+        'advanced': 'Расширенное меню и настройки',
         'doctor': 'Проверить локальное окружение и ENET, без входа на NBT',
         'pair': 'Проверить и сохранить SSH-ключ своей NBT',
         'check': 'Проверить совместимость без патча медиапроцессов',
@@ -87,9 +91,9 @@ def doctor(settings):
     for name, ip in found:
         print(f'ENET-кандидат: {name} — {ip}')
     if not found:
-        print('Активные ENET-адреса 169.254.x.x не найдены; для статического адреса используйте config --source-ip.')
+        print('Нет активных проводных интерфейсов с IPv4. Проверьте кабель ENET.')
     elif len(found) > 1 and not settings.source_ip:
-        print('Выберите один локальный IP командой config --source-ip; подключение при неоднозначности запрещено.')
+        print('Поиск покажет автомобиль вместе с адаптером. Ограничить поиск можно через config --source-ip.')
     print('Вход на NBT не выполнялся. Пароль не запрашивался.')
 
 
@@ -123,6 +127,15 @@ def dispatch(args, settings):
     command = args.command or 'menu'
     if command == 'menu':
         return menu(settings)
+    if command == 'advanced':
+        return advanced(settings)
+    if command == 'scan':
+        vehicles = enet.scan(settings)
+        for vehicle in vehicles:
+            print(vehicle.label())
+        if not vehicles:
+            print('Автомобили не найдены.')
+        return
     if command == 'config':
         if any(hasattr(args, name) for name in asdict(settings)):
             settings.save()
@@ -169,7 +182,7 @@ MENU = (
 
 def configure(settings):
     values = asdict(settings)
-    for field, title in (('host', 'Адрес NBT'), ('port', 'Порт SSH'),
+    for field, title in (('host', 'Ожидаемый адрес NBT или auto'), ('port', 'Порт SSH'),
                          ('user', 'Пользователь SSH'), ('source_ip', 'Локальный IP ENET (auto — автоматически)')):
         value = input(f'{title} [{values[field] or "auto"}]: ').strip()
         if value:
@@ -179,7 +192,7 @@ def configure(settings):
     return result
 
 
-def menu(settings):
+def advanced(settings):
     while True:
         print('\nNBT Bluetooth Audio Fix — Windows / macOS')
         show_settings(settings)
@@ -204,6 +217,82 @@ def menu(settings):
             print('\nОперация прервана. Уже применённый патч не отменён; используйте откат или отключение автозапуска.')
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
             print('\nОшибка: '+str(exc))
+
+
+ERRORS = (OSError, ValueError, RuntimeError, subprocess.SubprocessError)
+
+
+def vehicle_menu(session):
+    while True:
+        message, actions = inspect_patch(session)
+        print('\n'+session.vehicle.label()+' · NBT '+session.identity['host'])
+        print(message)
+        for i, (title, _) in enumerate(actions, 1):
+            print(f'  {i}. {title}')
+        print('  S. Подробный статус   R. Переподключиться после перезапуска')
+        print('  B. Выбрать автомобиль   0. Выйти')
+        choice = input('Действие (Enter — обновить статус): ').strip().lower()
+        if choice in ('0', 'b'):
+            return choice
+        if choice == 'r' or not session.transport.is_authenticated():
+            print('Проверяю подключение заново. Предыдущее действие не повторяется.')
+            session.reconnect()
+            continue
+        if choice == 's':
+            manage.main(['status'], settings=session.settings, connected=session)
+            continue
+        if not choice:
+            continue
+        if choice not in {str(i) for i in range(1, len(actions)+1)}:
+            print('Выберите действие из списка.')
+            continue
+        title, command = actions[int(choice)-1]
+        print('Автомобиль должен стоять. Выберите Bluetooth и включите музыку.')
+        if input(title+'? Введите да для подтверждения: ').strip().lower() != 'да':
+            continue
+        if (title, command) not in inspect_patch(session)[1]:
+            print('Состояние изменилось. Проверьте его снова.')
+            continue
+        manage.audit_bundle()
+        if command.startswith('autostart '):
+            manage.main(command.split()[1:], settings=session.settings, connected=session)
+        else:
+            run.main(['--rollback'] if command == 'rollback' else [], settings=session.settings, connected=session)
+
+
+def menu(settings):
+    manage.audit_bundle()
+    while True:
+        print('\nBMW NBT Bluetooth Audio Fix · поиск автомобилей по ENET…', flush=True)
+        try:
+            try:
+                vehicles = enet.scan(settings)
+            except ERRORS as exc:
+                print('Поиск недоступен: '+str(exc))
+                vehicles = []
+            if vehicles:
+                vehicle = enet.choose(vehicles, confirm=True)
+                if vehicle:
+                    DATA.mkdir(mode=0o700, exist_ok=True)
+                    with run.Session(DATA, settings=settings) as session:
+                        session.connect(first_use=True, vehicle=vehicle)
+                        if vehicle_menu(session) == '0':
+                            return
+                    continue
+            else:
+                print('Автомобили не найдены. Проверьте ENET и питание NBT.')
+            choice = input('Enter — повторить поиск · A — расширенное меню · 0 — выход: ').strip().lower()
+            if choice == '0':
+                return
+            if choice == 'a':
+                return advanced(settings)
+        except ERRORS as exc:
+            print('Ошибка: '+str(exc))
+            if input('Enter — новый поиск · 0 — выход: ').strip() == '0':
+                return
+        except (KeyboardInterrupt, EOFError):
+            print('\nВыход. Уже применённый патч остаётся активным.')
+            return
 
 
 def main(argv=None):

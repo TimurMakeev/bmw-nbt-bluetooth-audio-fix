@@ -44,6 +44,7 @@ class LoopbackServer:
         self.listener.settimeout(3)
         self.port=self.listener.getsockname()[1]
         self.key=key;self.server=Server(password);self.system=system
+        self.replies = {}
         self.done=threading.Event();self.transport=None;self.workers=[];self.channels=[]
         self.thread=threading.Thread(target=self.serve,daemon=True);self.thread.start()
 
@@ -71,6 +72,7 @@ class LoopbackServer:
     def execute(self, channel, command):
         try:
             if command=='uname -s': channel.sendall(self.system)
+            elif command in self.replies: channel.sendall(self.replies[command])
             elif command=='roundtrip':
                 channel.sendall_stderr(b'E'*2300000)
                 data=bytearray()

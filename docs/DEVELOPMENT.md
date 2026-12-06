@@ -7,7 +7,7 @@ Use Python 3.10+ and run these from the repository root:
 ```bash
 ./setup.sh
 .venv/bin/python -m pip install -r requirements-dev.txt
-.venv/bin/python -m unittest test_host test_ssh_transport test_compatibility test_runner test_execution
+.venv/bin/python -m unittest test_host test_enet test_ssh_transport test_compatibility test_runner test_execution
 .venv/bin/python -m unittest discover -s autostart -p 'test_*.py'
 .venv/bin/python verify_bundle.py
 ```
@@ -36,13 +36,36 @@ with a source-bound TCP socket, verified host keys and password authentication.
 It drains stdout and stderr while sending input to avoid SSH-window deadlocks;
 see the [channel flow-control documentation](https://docs.paramiko.org/en/stable/api/channel.html).
 No SFTP subsystem or local OpenSSH multiplexing is required. A watchdog bounds
-an unacknowledged exec request as well as a command that never exits. Passwords
-are requested only after key verification and are never saved in config or logs.
+an unacknowledged exec request as well as a command that never exits. Only after checking
+the server key does the client decrypt the bundled password for an identified
+original NBT on port 22 as root. Other configurations use a hidden prompt.
 
-`host.py` implements POSIX cksum in Python and discovers ENET via macOS system
-interfaces or Windows PowerShell. Configured host/port/source IP reach the actual
-socket. Multiple candidate interfaces require explicit selection. Text plans use
-UTF-8/LF, and `.gitattributes` preserves payload bytes on Windows checkouts.
+`private_access.py` reads two separate records from `resources/`. Both are
+included in the integrity manifest and marked binary in Git. Each uses AES-GCM
+with a fresh nonce and a purpose-specific key derived entirely from public
+inputs. This is reversible obfuscation. Shipping the program makes the
+credentials recoverable. GCM detects corruption and swapped records, while
+the manifest checks the complete download. Neither authenticates a modified
+distribution. Missing or damaged records stop the operation. Legacy profile
+keys and `.local/*.enc` files are never used. The portable build has no
+dependency on the maintainer's personal master key.
+
+`host.py` enumerates wired IPv4 addresses, masks and adapter indices on
+macOS and Windows. The Windows implementation uses [Get-NetAdapter](https://learn.microsoft.com/en-us/powershell/module/netadapter/get-netadapter)
+and [IP_UNICAST_IF](https://learn.microsoft.com/en-us/windows/win32/winsock/ipproto-ip-socket-options).
+`enet.py` binds discovery, gateway diagnostics and SSH to the selected adapter.
+Two 1.2-second discovery rounds are followed by bounded HSFZ requests. Only
+TCP refusal triggers activation. The startup wait is 15 seconds, followed by
+bounded authentication and QNX verification. No write is automatically replayed.
+`patch_state.py` reads the installation markers, lock, process list and current
+application log. The interactive menu keeps the verified transport and creates
+a separate working directory for every action.
+
+`test_enet.py` uses synthetic keys, a loopback HSFZ gateway, a Paramiko server
+and simulated adapter discovery. The shipped records are checked locally
+without sending them to the loopback servers. Keep personal keys, original
+unlocker sources, SSH host records, vehicle data and working directories out
+of releases. Review publication of the portable records with the owner.
 
 The GitHub workflow tests Windows, macOS and Linux, including a real localhost
 SSH server restricted to RSA/SHA-1, DH group 1 and AES-CBC to exercise original

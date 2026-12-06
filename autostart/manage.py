@@ -14,7 +14,7 @@ from pathlib import Path
 HERE=Path(__file__).resolve().parent
 KIT=HERE.parent
 sys.path.insert(0,str(KIT))
-from run import Session, REMOTE_FILES, crc, DATA
+from run import operation_session, REMOTE_FILES, crc, DATA
 from prepare import audio_plan, timer_plan, unpack, write_plan
 
 P='/var/opt/hmi/data/rw/NbtBtAudioPatch'
@@ -176,7 +176,7 @@ def status(session,out):
     r=session.call(cmd,check=False);(out/'status.log').write_bytes(r.stdout+r.stderr)
     print(r.stdout.decode(errors='replace'))
 
-def main(argv=None, settings=None):
+def main(argv=None, settings=None, connected=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('action',choices=['install','update','disable','status','prepare'])
     p.add_argument('--tested-session',type=Path,help='Папка успешного автомобильного RAM-теста')
@@ -187,9 +187,8 @@ def main(argv=None, settings=None):
     out=Path(tempfile.mkdtemp(prefix=datetime.now().strftime('auto-'+a.action+'-%Y%m%d-%H%M%S-'),dir=DATA))
     if a.action=='prepare':
         package(folder,records,out/'package',bundle);print('Пакет подготовлен локально: '+str(out));return
-    with Session(out, settings=settings) as s:
+    with operation_session(out, settings, connected) as s:
         try:
-            s.connect()
             if a.action=='install':install(s,folder,records,out,bundle)
             elif a.action=='update':
                 from autostart.update import update
@@ -197,8 +196,6 @@ def main(argv=None, settings=None):
             elif a.action=='disable':disable(s,out)
             else:status(s,out)
         finally:
-            try:s.close()
-            except (OSError,subprocess.SubprocessError):pass
             print('Журналы: '+str(out))
 if __name__=='__main__':
     try:main()

@@ -10,7 +10,8 @@ def main():
     # Explicit file allowlist prevents local vehicle files from entering the manifest.
     names = '''ram_patch.c ram_patch.experimental audio_payload.h status_trace.c
 status_trace.experimental run.py prepare.py validate.py
-host.py ssh_transport.py nbt.py bootstrap.py requirements.txt
+host.py enet.py private_access.py patch_state.py ssh_transport.py nbt.py bootstrap.py requirements.txt start.cmd start.command
+resources/nbt-access.bin resources/nbt-ssh-password.bin
 ssh_setup.py run.command rollback.command install-autostart.command
 disable-autostart.command status-autostart.command pair.command
 autostart/boot.sh autostart/boot_plugin.cpp autostart/libNbtBtAudioPatch.so

@@ -2,7 +2,9 @@
 import base64
 import getpass
 import hashlib
+import ipaddress
 import json
+import logging
 import os
 import socket
 import subprocess
@@ -12,11 +14,32 @@ import time
 import warnings
 from pathlib import Path
 
+import enet
+import private_access
 from host import DATA, Settings, connection_socket, write_text
 
 
 def fingerprint(key):
     return 'SHA256:'+base64.b64encode(hashlib.sha256(key.asbytes()).digest()).decode('ascii').rstrip('=')
+
+
+def ssh_password(settings, vehicle):
+    """Use the bundled credential only for a diagnosed NBT root login."""
+    if vehicle is not None and settings.user == 'root' and settings.port == 22:
+        data = private_access.load(private_access.SSH)
+        try:
+            value = data.decode('utf-8')
+        except UnicodeError:
+            raise RuntimeError('Некорректная кодировка пароля SSH.') from None
+        if not 0 < len(value) <= 1024 or any(c in value for c in '\0\r\n'):
+            raise RuntimeError('Некорректный встроенный пароль SSH.')
+        return value
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', getpass.GetPassWarning)
+        try:
+            return getpass.getpass('Пароль SSH (не сохраняется): ')
+        except getpass.GetPassWarning as exc:
+            raise RuntimeError('Для скрытого ввода пароля нужен интерактивный терминал') from exc
 
 
 class Connection:
@@ -26,6 +49,7 @@ class Connection:
         self.known = Path(known) if known is not None else DATA/'known_hosts'
         self.transport = None
         self.identity = None
+        self.vehicle = None
 
     def __enter__(self):
         return self
@@ -33,23 +57,45 @@ class Connection:
     def __exit__(self, *exc):
         self.close()
 
-    def connect(self, first_use=False):
+    def connect(self, first_use=False, vehicle=None):
+        self.close()
         try:
             import paramiko
         except ImportError as exc:
             raise RuntimeError('Не установлен Paramiko. Запустите python bootstrap.py.') from exc
         s = self.settings
-        key_name = s.host if s.port == 22 else f'[{s.host}]:{s.port}'
+        # Loopback is for the isolated transport tests. Even a configured
+        # vehicle IP must match the head unit identified by the selected ZGW.
+        if vehicle is None and (s.host == 'auto' or not ipaddress.IPv4Address(s.host).is_loopback):
+            vehicle = enet.choose(enet.scan(s))
+            if vehicle is None:
+                raise RuntimeError('Выбор автомобиля отменён.')
         keys = paramiko.HostKeys(str(self.known)) if self.known.is_file() else paramiko.HostKeys()
         sock = None
         password = None
         try:
-            sock, local_ip = connection_socket(s)
+            if vehicle:
+                s, sock, deadline = enet.open_ssh(s, vehicle)
+                local_ip = s.source_ip
+            else:
+                sock, local_ip = connection_socket(s)
+                deadline = None
+            key_name = s.host if s.port == 22 else f'[{s.host}]:{s.port}'
             self.transport = paramiko.Transport(sock)
-            self.transport.banner_timeout = 8
+            # Keep remote banners and library tracebacks out of the terminal/logs.
+            logger = logging.getLogger('nbt.ssh')
+            logger.propagate = False
+            if not logger.handlers:
+                logger.addHandler(logging.NullHandler())
+            self.transport.set_log_channel(logger.name)
+            handshake = min(10, enet.remaining(deadline)) if deadline else 10
+            self.transport.banner_timeout = min(8, handshake)
+            self.transport.handshake_timeout = handshake
             self.transport.auth_timeout = 15
-            self.transport.start_client(timeout=10)
+            self.transport.start_client(timeout=handshake)
             key = self.transport.get_remote_server_key()
+            if self.identity and self.identity['host_key'] != fingerprint(key):
+                raise RuntimeError('Ключ SSH изменился после переподключения. Вход запрещён.')
             existing = keys.lookup(key_name)
             new_key = existing is None
             if existing is not None and not keys.check(key_name, key):
@@ -61,12 +107,8 @@ class Connection:
                 if input('Проверьте отпечаток ключа своей NBT. Сохранить? Введите yes: ').strip().lower() != 'yes':
                     raise RuntimeError('Ключ не принят. Подключение отменено.')
             print(f'SSH {s.user}@{s.host}:{s.port}; локальный IP {local_ip}', flush=True)
-            with warnings.catch_warnings():
-                warnings.simplefilter('error', getpass.GetPassWarning)
-                try:
-                    password = getpass.getpass('Пароль SSH (не сохраняется): ')
-                except getpass.GetPassWarning as exc:
-                    raise RuntimeError('Для скрытого ввода пароля нужен интерактивный терминал') from exc
+            # Never read a local credential before trust has been established.
+            password = ssh_password(s, vehicle)
             self.transport.auth_password(s.user, password, fallback=True)
             password = None
             if not self.transport.is_authenticated():
@@ -89,14 +131,22 @@ class Connection:
                     os.replace(temporary, self.known)
                 finally:
                     Path(temporary).unlink(missing_ok=True)
+            self.vehicle = vehicle
+            print('Вход по SSH подтверждён. Система QNX.', flush=True)
             self.identity = dict(host=s.host, port=s.port, host_key=fingerprint(key))
             self.folder.mkdir(mode=0o700, parents=True, exist_ok=True)
             write_text(self.folder/'connection.json', json.dumps(self.identity, indent=2)+'\n')
-        except (paramiko.SSHException, EOFError) as exc:
+        except (paramiko.SSHException, EOFError, OSError) as exc:
             self.close()
             if sock is not None:
                 sock.close()
-            raise RuntimeError('Ошибка SSH: '+str(exc)) from exc
+            if isinstance(exc, paramiko.AuthenticationException):
+                if 'timeout' in str(exc).lower():
+                    raise RuntimeError('Истекло время авторизации SSH.') from None
+                raise RuntimeError('Вход по SSH отклонён. Проверьте пользователя и пароль.') from None
+            if isinstance(exc, OSError) and not isinstance(exc, (TimeoutError, ConnectionError)):
+                raise
+            raise RuntimeError('Соединение SSH прервано или истекло время согласования. Вход не подтверждён.') from None
         except BaseException:
             self.close()
             if sock is not None:
@@ -105,12 +155,28 @@ class Connection:
         finally:
             password = None
 
+    def reconnect(self):
+        """Only re-establish a verified session. Never replay an interrupted command."""
+        previous = self.vehicle
+        self.close()
+        if previous is None:
+            raise RuntimeError('Сначала выберите автомобиль.')
+        matches = [v for v in enet.scan(self.settings)
+                   if v.adapter.name == previous.adapter.name and
+                   (v.vin == previous.vin if previous.vin else v.gateway == previous.gateway)]
+        if len(matches) != 1:
+            raise RuntimeError('Автомобиль не найден однозначно. Повторите поиск после запуска NBT.')
+        self.connect(vehicle=matches[0])
+
     def call(self, cmd, data=None, timeout=30, check=True):
         if self.transport is None or not self.transport.is_authenticated():
             raise RuntimeError('Нет открытого SSH-подключения')
         import paramiko
         deadline = time.monotonic()+timeout
-        channel = self.transport.open_session(timeout=timeout)
+        try:
+            channel = self.transport.open_session(timeout=timeout)
+        except (paramiko.SSHException, EOFError, OSError):
+            raise RuntimeError('Связь SSH потеряна. Подключитесь снова и проверьте состояние патча.') from None
         # Paramiko's exec request waits on an Event without a timeout. Closing
         # the channel also bounds a server that never acknowledges that request.
         def close_channel():
@@ -165,7 +231,7 @@ class Connection:
         except (paramiko.SSHException, EOFError) as exc:
             if time.monotonic() >= deadline:
                 raise subprocess.TimeoutExpired(cmd, timeout, output=bytes(stdout), stderr=bytes(stderr)) from exc
-            raise RuntimeError('SSH-канал прерван: '+str(exc)) from exc
+            raise RuntimeError('SSH-канал прерван. Проверьте состояние перед повтором команды.') from None
         finally:
             watchdog.cancel()
             close_channel()

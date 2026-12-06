@@ -29,7 +29,7 @@ jobs:
       - name: Bundle integrity
         run: python verify_bundle.py
       - name: Portable tests (loopback only)
-        run: python -m unittest test_host test_ssh_transport test_compatibility test_runner test_execution
+        run: python -m unittest test_host test_enet test_ssh_transport test_compatibility test_runner test_execution
       - name: Autostart contract and shell tests
         run: python -m unittest discover -s autostart -p 'test_*.py'
       - name: Fresh end-user setup
