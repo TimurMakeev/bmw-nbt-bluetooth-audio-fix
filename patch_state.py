@@ -2,7 +2,7 @@
 import json
 import re
 
-from autostart.manage import P, D, OWNER
+from autostart.manage import P, D, OWNER, latest_observation, sound_confirmed
 from host import DATA
 
 R = '/fs/ram3/nbt-bt-autostart'
@@ -67,6 +67,6 @@ def inspect_patch(session):
     if manual.is_file():
         return 'Есть незавершённый ручной сеанс другого устройства. Сохраните его план отката.', []
     actions = [('Применить RAM-патч и проверить звук', 'test')]
-    if any(DATA.glob('test-*/observation.txt')):
+    if sound_confirmed(latest_observation(DATA)):
         actions.append(('Установить автозапуск после успешного теста звука', 'autostart install'))
     return 'Пакет и работающий патч не обнаружены.', actions

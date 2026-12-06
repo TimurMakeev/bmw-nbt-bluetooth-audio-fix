@@ -125,7 +125,7 @@ class SshIntegrationTests(unittest.TestCase):
         keys.save(str(self.known))
 
     def test_pair_confirms_key_and_persists_only_after_qnx_check(self):
-        with patch('builtins.input',return_value='yes'):
+        with patch('builtins.input',return_value='1'):
             self.connection.connect(first_use=True)
         self.assertTrue(self.known.exists())
         self.assertEqual(self.connection.identity['host_key'],fingerprint(self.key))
@@ -141,7 +141,7 @@ class SshIntegrationTests(unittest.TestCase):
         self.prompt.assert_not_called();self.assertEqual(self.known.read_bytes(),before)
 
     def test_declined_key_does_not_authenticate(self):
-        with patch('builtins.input',return_value='no'),self.assertRaises(RuntimeError):
+        with patch('builtins.input',return_value='0'),self.assertRaises(RuntimeError):
             self.connection.connect(first_use=True)
         self.prompt.assert_not_called();self.assertFalse(self.known.exists())
 
@@ -171,7 +171,7 @@ class SshIntegrationTests(unittest.TestCase):
 
     def test_non_qnx_host_is_not_enrolled(self):
         self.server.system=b'Linux\n'
-        with patch('builtins.input',return_value='yes'),self.assertRaisesRegex(RuntimeError,'QNX'):
+        with patch('builtins.input',return_value='1'),self.assertRaisesRegex(RuntimeError,'QNX'):
             self.connection.connect(first_use=True)
         self.assertFalse(self.known.exists())
 

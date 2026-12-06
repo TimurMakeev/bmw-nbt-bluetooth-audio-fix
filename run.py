@@ -17,7 +17,7 @@ from datetime import datetime
 from pathlib import Path
 
 from prepare import Unsupported, audio_plan, timer_plan, unpack, write_plan
-from host import DATA, crc
+from host import DATA, confirm, crc
 from ssh_transport import Connection
 
 HERE = Path(__file__).resolve().parent
@@ -174,6 +174,13 @@ def rollback(session, recovery, helper):
     raise RuntimeError('Откат пока не подтверждён. Сохранены журналы; не запускай второй тест и не удаляй lock.')
 
 
+def record_sound_result(folder):
+    passed = confirm('Голосовое слышно до конца, музыка играет и экран реагирует?')
+    (folder/'observation.txt').write_text('1\n' if passed else '0\n', encoding='utf-8', newline='\n')
+    if not passed:
+        print('Тест звука не пройден. Патч остаётся активным. Выберите «Откатить ручной патч и проверить память».')
+
+
 def main(argv=None, settings=None, connected=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--mode',choices=['both','timer','audio'],default='both')
@@ -248,8 +255,7 @@ def main(argv=None, settings=None, connected=None):
             patch_log(s,folder,s.remote)
             s.log('slog-after.txt','sloginfo');s.log('processes-after.txt','pidin arguments')
             print('Запись завершена. ПАТЧ ОСТАЁТСЯ АКТИВНЫМ. Для отмены запусти python nbt.py rollback.',flush=True)
-            answer=input('Результат: слышно ли голосовое целиком, доиграло ли оно до конца, работает ли музыка? ')
-            (folder/'observation.txt').write_text(answer+'\n', encoding='utf-8', newline='\n')
+            record_sound_result(folder)
         finally:
             if capture:
                 if capture.poll() is None:

@@ -13,6 +13,14 @@ HERE = Path(__file__).resolve().parent
 DATA = HERE/'.local'
 
 
+def confirm(question):
+    while True:
+        answer = input(f'{question} [1 — да, 0 — нет] ').strip()
+        if answer in ('1', '0'):
+            return answer == '1'
+        print('Введите 1 или 0 и нажмите Enter.')
+
+
 def write_text(path, text):
     Path(path).write_text(text, encoding='utf-8', newline='\n')
 

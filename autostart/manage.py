@@ -33,6 +33,19 @@ def audit_bundle():
         if sha((KIT/name).read_bytes())!=digest:raise ValueError('Комплект изменился после проверки: '+name)
     return manifest
 
+def latest_observation(data):
+    # Do not silently skip a failed test in favour of an earlier success.
+    return max(data.glob('test-*/observation.txt'), key=lambda p: (p.stat().st_mtime_ns, p.parent.name), default=None)
+
+
+def sound_confirmed(path):
+    # Older sessions stored free-form observations rather than a numeric answer.
+    if path is None or not path.is_file():
+        return False
+    answer = path.read_text(encoding='utf-8').strip().lower()
+    return answer not in ('', '0', 'нет', 'no')
+
+
 def tested_session(path):
     if path:
         folder=Path(path).expanduser().resolve()
@@ -40,9 +53,9 @@ def tested_session(path):
         active=DATA/'active-session.json'
         if active.is_file():folder=Path(json.loads(active.read_text(encoding='utf-8'))['folder']).resolve()
         else:
-            candidates=sorted(DATA.glob('test-*/observation.txt'),key=lambda p:p.stat().st_mtime,reverse=True)
-            if not candidates:raise ValueError('Сначала нужен успешный автомобильный тест python nbt.py test; установки ещё не было')
-            folder=candidates[0].parent
+            observation=latest_observation(DATA)
+            if observation is None:raise ValueError('Сначала нужен успешный автомобильный тест python nbt.py test; установки ещё не было')
+            folder=observation.parent
     records=[timer_plan(unpack((folder/'NBTMediaMainApp').read_bytes())),audio_plan((folder/'libNmeAvrcp.so').read_bytes())]
     if json.loads((folder/'plan.json').read_text(encoding='utf-8'))!=records:raise ValueError('Нужен проверенный план режима both')
     selftest=folder/'selftest.log'
@@ -65,10 +78,10 @@ def tested_session(path):
     log=(folder/'patch.log').read_text(encoding='utf-8')
     if any(s not in log for s in ('APPLY NBTMediaMainApp bytes=1 OK','APPLY libNmeAvrcp.so bytes=88 OK','PATCH_ACTIVE_UNTIL_MANUAL_ROLLBACK')):
         raise ValueError('В журнале нет подтверждённого применения обеих частей')
-    if 'SELFTEST_OK' not in selftest.read_text(encoding='utf-8') or not (folder/'observation.txt').read_text(encoding='utf-8').strip():
-        raise ValueError('Нет самопроверки или сохранённых наблюдений автомобильного теста')
-    # Logs prove execution, not audible success. Running install means the owner
-    # has judged that car test successful (documented in README).
+    if 'SELFTEST_OK' not in selftest.read_text(encoding='utf-8'):
+        raise ValueError('Самопроверка не пройдена. Повторите тест звука.')
+    if not sound_confirmed(folder/'observation.txt'):
+        raise ValueError('Успешный результат теста звука не подтверждён. Повторите тест перед установкой автозапуска.')
     return folder,records
 
 def origins(folder):

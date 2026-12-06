@@ -56,7 +56,16 @@ class SessionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'изменился после теста'):manage.tested_session(self.p)
     def test_missing_observation_rejected(self):
         (self.p/'observation.txt').write_text('')
-        with self.assertRaisesRegex(ValueError,'наблюдений'):manage.tested_session(self.p)
+        with self.assertRaisesRegex(ValueError,'не подтверждён'):manage.tested_session(self.p)
+    def test_numeric_sound_result_is_required_for_new_sessions(self):
+        observation = self.p/'observation.txt'
+        for answer in ('0', 'нет', 'no'):
+            observation.write_text(answer+'\n', encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'не подтверждён'):
+                manage.tested_session(self.p)
+        observation.write_text('1\n', encoding='utf-8')
+        self.assertEqual(manage.tested_session(self.p)[0], self.p.resolve())
+
     def test_audio_only_plan_rejected(self):
         p=self.p/'plan.json';p.write_text(json.dumps(json.loads(p.read_text())[1:]))
         with self.assertRaisesRegex(ValueError,'both'):manage.tested_session(self.p)

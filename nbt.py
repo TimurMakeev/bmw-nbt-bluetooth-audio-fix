@@ -15,7 +15,7 @@ from patch_state import inspect_patch
 import ssh_setup
 import verify_bundle
 from autostart import manage
-from host import DATA, Settings, adapters
+from host import DATA, Settings, adapters, confirm
 
 
 def common(parser):
@@ -248,7 +248,7 @@ def vehicle_menu(session):
             continue
         title, command = actions[int(choice)-1]
         print('Автомобиль должен стоять. Выберите Bluetooth и включите музыку.')
-        if input(title+'? Введите да для подтверждения: ').strip().lower() != 'да':
+        if not confirm(title+'?'):
             continue
         if (title, command) not in inspect_patch(session)[1]:
             print('Состояние изменилось. Проверьте его снова.')

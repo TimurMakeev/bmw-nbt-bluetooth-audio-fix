@@ -16,7 +16,7 @@ from pathlib import Path
 
 import enet
 import private_access
-from host import DATA, Settings, connection_socket, write_text
+from host import DATA, Settings, confirm, connection_socket, write_text
 
 
 def fingerprint(key):
@@ -104,7 +104,7 @@ class Connection:
                 if not first_use:
                     raise RuntimeError('Ключ NBT ещё не сохранён. Сначала выполните pair.')
                 print(f'Новый ключ {s.host}:{s.port}: {fingerprint(key)}')
-                if input('Проверьте отпечаток ключа своей NBT. Сохранить? Введите yes: ').strip().lower() != 'yes':
+                if not confirm('Проверьте отпечаток своей NBT. Сохранить этот ключ SSH?'):
                     raise RuntimeError('Ключ не принят. Подключение отменено.')
             print(f'SSH {s.user}@{s.host}:{s.port}; локальный IP {local_ip}', flush=True)
             # Never read a local credential before trust has been established.

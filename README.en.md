@@ -45,9 +45,9 @@ You need a **BMW ENET cable (OBD-II to Ethernet)**. If your laptop has no Ethern
 
 After you select the car, the program checks the head unit and opens SSH, a service connection to NBT, if necessary. Normally you do not need an IP address or password.
 
-**On first connection**, compare the SSH fingerprint starting with `SHA256:` with a trusted record for this NBT or confirm it with the technician who configured the unit. Type `yes` only if it matches. Stop if the key has changed or you cannot verify it. The VIN alone cannot verify the key.
+**On first connection**, compare the SSH fingerprint starting with `SHA256:` with a trusted record for this NBT or confirm it with the technician who configured the unit. Enter `1` only if it matches, or `0` to decline. Stop if the key has changed or you cannot verify it. The VIN alone cannot verify the key.
 
-The menu is in Russian. **Selecting the car does not apply the patch.** Press `0` to exit. To perform an action, enter its number and press Enter. When asked to confirm a change, enter `да` (Russian for yes) and press Enter. Match the labels below because the numbers change with the car’s status.
+The menu is in Russian. **Selecting the car does not apply the patch.** Press `0` to exit. To perform an action, enter its number and press Enter. At a confirmation prompt, type **`1` for yes** or **`0` for no** and press Enter. Match the labels below because the numbers change with the car’s status.
 
 ## Apply the patch and test the sound
 
@@ -57,7 +57,7 @@ No BMW coding is needed for the first test. Have a voice message **longer than 3
 2. **Before the patch**, press Enter when prompted, play the message and wait for the first 60-second check to finish.
 3. Rewind the message and pause it. Press Enter when prompted to apply the patch. Wait for **«ПАТЧ АКТИВЕН БЕЗ ОГРАНИЧЕНИЯ ВРЕМЕНИ»** (patch active with no time limit).
 4. **After the patch**, switch iDrive to radio and back to Bluetooth. When prompted, press Enter and play the same message again. Wait for the second check to finish.
-5. Listen past 10 seconds and through to the end. Try another message, Reels and music. Check that the screen responds. **Type your observations** at the final prompt and press Enter. A blank answer prevents autostart installation.
+5. Listen past 10 seconds and through to the end. Try another message, Reels and music. Check that the screen responds. At the final prompt, type `1` if everything works or `0` if anything failed and press Enter. A `0` prevents autostart installation from this test and leaves the manual patch active.
 
 Each check records Bluetooth diagnostics for 60 seconds. The patch remains active after closing the window or disconnecting the laptop until rollback, media process exit or an NBT restart.
 
@@ -84,7 +84,7 @@ You can leave the laptop and cable at home for future starts. To re-enable a dis
 
 ## Undo the patch
 
-[Reconnect ENET](#connect-enet), select Bluetooth, play music and open the program. Choose your vehicle, select the appropriate action below and confirm with `да`.
+[Reconnect ENET](#connect-enet), select Bluetooth, play music and open the program. Choose your vehicle, select the appropriate action below and press `1` and Enter to confirm or `0` and Enter to cancel.
 
 | Current state | Menu action | Confirmation |
 | --- | --- | --- |
@@ -104,7 +104,7 @@ After confirmation, switch from radio back to Bluetooth. Disabling autostart res
 | Window closes immediately | Run the command from the launch table in a terminal in the extracted folder. Check your Python version and internet connection for setup. |
 | No cars found | Wait for iDrive, check both cable ends and the adapter. Allow local network access when prompted. Press Enter to rescan. |
 | Missing media module or `WAITING_FOR_MEDIA` | Select Bluetooth audio, play music and press Enter to refresh status. |
-| No autostart install option | Check that you are in the original folder, entered your test result and completed manual rollback. |
+| No autostart install option | Check that you are in the original folder, confirmed a successful sound test with `1` and completed manual rollback. |
 | Compatibility or integrity check failed | Stop. Keep all checks enabled. If the download is damaged, extract a fresh copy separately and retain the original folder for rollback. |
 | Patch did not start after a restart | Press `S` and check the three FDL settings. Vehicle coding may reset them. |
 

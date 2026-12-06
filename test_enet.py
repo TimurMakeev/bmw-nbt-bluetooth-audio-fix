@@ -225,7 +225,7 @@ class NetworkTests(unittest.TestCase):
     def test_first_pair_enrolls_only_after_confirmation_and_auto_login(self):
         self.peer('open')
         self.known.unlink()
-        with patch('builtins.input', return_value='yes') as confirm:
+        with patch('builtins.input', return_value='1') as confirm:
             self.session.connect(first_use=True)
         confirm.assert_called_once()
         self.prompt.assert_not_called()
@@ -235,7 +235,7 @@ class NetworkTests(unittest.TestCase):
     def test_declined_pair_does_not_read_or_send_local_password(self):
         self.peer('open')
         self.known.unlink()
-        with patch('builtins.input', return_value='no'), patch.object(ssh_transport, 'ssh_password') as read_password:
+        with patch('builtins.input', return_value='0'), patch.object(ssh_transport, 'ssh_password') as read_password:
             with self.assertRaisesRegex(RuntimeError, 'не принят'):
                 self.session.connect(first_use=True)
         read_password.assert_not_called()
@@ -483,7 +483,7 @@ class DiscoveryAndMenuTests(unittest.TestCase):
     def test_enter_selects_and_reuses_one_verified_session_for_action(self):
         with patch('enet.scan', return_value=[CAR]), patch('nbt.run.Session') as factory, \
                 patch('nbt.manage.audit_bundle'), patch('nbt.run.main') as action, \
-                patch('builtins.input', side_effect=['', '1', 'да', '0']):
+                patch('builtins.input', side_effect=['', '1', '1', '0']):
             session = factory.return_value.__enter__.return_value
             session.vehicle = CAR
             session.identity = {'host': HEAD}
@@ -492,12 +492,41 @@ class DiscoveryAndMenuTests(unittest.TestCase):
             session.connect.assert_called_once_with(first_use=True, vehicle=CAR)
             action.assert_called_once_with([], settings=session.settings, connected=session)
 
+    def test_invalid_confirmation_reprompts_before_accepting_a_digit(self):
+        for choice, accepted in [('0', False), ('1', True)]:
+            answers = ['', 'да', 'нет', 'yes', 'no', '01', '2', '  '+choice+'  ']
+            with self.subTest(choice=choice), patch('builtins.input', side_effect=answers) as ask:
+                self.assertIs(host.confirm('Продолжить?'), accepted)
+                self.assertEqual(ask.call_count, len(answers))
+                self.assertIn('1 — да, 0 — нет', ask.call_args.args[0])
+
+    def test_declined_menu_action_returns_to_menu_without_writes(self):
+        session = MagicMock(vehicle=CAR, identity={'host': HEAD})
+        session.call.return_value.stdout = b'PROCESSES\n1 init\n'
+        with patch('builtins.input', side_effect=['1', '', 'да', '0', '0']), \
+                patch('nbt.run.main') as run_action, patch('nbt.manage.main') as autostart:
+            self.assertEqual(nbt.vehicle_menu(session), '0')
+            run_action.assert_not_called()
+            autostart.assert_not_called()
+
+    def test_sound_result_controls_install_option_even_after_earlier_success(self):
+        session = MagicMock(identity={'host': HEAD})
+        session.call.return_value.stdout = b'PROCESSES\n1 init\n'
+        for answer in ('1', '0'):
+            folder = self.folder/('test-first' if answer == '1' else 'test-second')
+            folder.mkdir()
+            with patch('builtins.input', side_effect=['', answer]):
+                run.record_sound_result(folder)
+            self.assertEqual((folder/'observation.txt').read_text().strip(), answer)
+            actions = [command for title, command in state.inspect_patch(session)[1]]
+            self.assertEqual('autostart install' in actions, answer == '1')
+
     def test_no_write_on_cancel_or_state_change(self):
         session = MagicMock(vehicle=CAR, identity={'host': HEAD})
         clean = b'PROCESSES\n1 init\n'
         busy = ('FOUND '+state.LOCK+'\n').encode()+clean
         session.call.side_effect = [MagicMock(stdout=val) for val in (clean, clean, busy, busy)]
-        with patch('builtins.input', side_effect=['1', '', '1', 'да', '0']), patch('nbt.run.main') as action:
+        with patch('builtins.input', side_effect=['1', '0', '1', '1', '0']), patch('nbt.run.main') as action:
             nbt.vehicle_menu(session)
             action.assert_not_called()
 
