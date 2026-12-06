@@ -118,6 +118,27 @@ compatibility, perform an on-car test, or justify bypassing an integrity failure
 in a downloaded release. A changed helper invalidates an older successful
 vehicle-test receipt; repeat the RAM test before installing autostart.
 
+### Disposable HMI lifecycle adapter
+
+Use the same Zig and OpenQNX headers described above. The adapter resolves
+libc imports inside HMI. It has no startup code or BMW implementation.
+Build it in the ignored test directory and pass it only to the disposable
+[QNX profile](NBT_EMULATOR_RESULTS.md). Keep it out of the release bundle.
+
+```powershell
+New-Item -ItemType Directory -Force .local | Out-Null
+$z = '.local\devtools\ziglang\zig.exe'
+& $z cc -target x86-freestanding-none -march=i686 -O2 -Wall -Wextra -Werror `
+  -fPIC -fno-stack-protector -fno-builtin -D__QNXNTO__ -D__X86__ -D__LITTLEENDIAN__ `
+  -D_QNX_SOURCE -isystem .local/openqnx/trunk/lib/c/public `
+  -isystem .local/openqnx/trunk/services/system/public `
+  -c tools/qnx_lifecycle.c -o .local/lifecycle.o
+if ($LASTEXITCODE) { throw 'Adapter compilation failed' }
+& $z ld.lld -m elf_i386 --hash-style=sysv -shared -s --no-rosegment -z norelro `
+  .local/lifecycle.o -o .local/lifecycle.so
+if ($LASTEXITCODE) { throw 'Adapter link failed' }
+```
+
 ## Patch contract
 
 - `prepare.py` scans the downloaded ELF files. It does not write firmware.

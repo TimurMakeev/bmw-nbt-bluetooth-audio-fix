@@ -10,7 +10,15 @@ its factory. The same HMI worker launched the supervisor twice, 15 seconds
 apart, after the test terminated the first lock owner. Down/Up changed the
 selection before, during and after recovery. All nine frames per run matched
 the unmodified menu. Both supervisors reached `WAITING_FOR_MEDIA`.
-HMI app destruction and recreation remain untested in the guest.
+In a separate lifecycle test a guest-only adapter invoked the shipped factory
+with BMW's dispatcher and bundles. Each HMI process completed two destroy and
+recreate cycles before the adapter handed the last instance to BMW. A forced
+HMI restart within the same QNX boot left one supervisor and one lock owner
+with an unchanged PID across four process snapshots. The plugin logged a
+single spawn in total and one worker heartbeat per HMI process. The host
+reconnected the renderer and input devices between HMI processes. All six
+menu frames matched the baseline.
+An unload initiated by BMW after the app enters normal operation remains untested.
 Generation changes and incomplete rollback were exercised with simulated media only.
 See the [guest results and reproduction commands](NBT_EMULATOR_RESULTS.md).
 
