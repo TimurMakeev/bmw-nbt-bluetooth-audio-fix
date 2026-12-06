@@ -1,4 +1,4 @@
-"""Standalone Windows cross-build for loader_check only. See docs/DEVELOPMENT.md."""
+"""Cross-build loader_check or the isolated QNX observer. See docs/DEVELOPMENT.md."""
 import argparse
 from pathlib import Path
 import subprocess
@@ -14,6 +14,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--zig", type=Path, required=True)
     parser.add_argument("--openqnx", type=Path, required=True)
+    parser.add_argument("--instance", action="store_true", help="Build the private QNX observer only")
     args = parser.parse_args()
     zig = args.zig.resolve(strict=True)
     trunk = args.openqnx.resolve(strict=True) / "trunk"
@@ -35,11 +36,14 @@ def main():
     with tempfile.TemporaryDirectory(dir=build) as work:
         tmp = Path(work)
         functions = "exit _init_libc alarm dlopen dlsym dlclose dlerror puts strcmp fprintf".split()
+        if args.instance:
+            functions = "exit _init_libc atoi snprintf open devctl strcmp printf lseek64 read sleep close".split()
         stubs = "".join(f"void {n}(void){{__builtin_trap();}}\n" for n in functions)
         (tmp / "imports.c").write_text(stubs + "char _Stderr[80];\n", encoding="ascii")
         compile_c(tmp / "imports.c", tmp / "imports.o")
         compile_c(ROOT / "tools/loader_start.c", tmp / "start.o")
-        compile_c(ROOT / "autostart/loader_check.c", tmp / "loader.o")
+        source = "tools/qnx_instance.c" if args.instance else "autostart/loader_check.c"
+        compile_c(ROOT / source, tmp / "loader.o")
         link = ["ld.lld", "-m", "elf_i386", "--hash-style=sysv"]
         run(*link, "-shared", "-soname", "libc.so.3", tmp / "imports.o", "-o", tmp / "linkonly.so")
         output = tmp / "loader_check"
@@ -50,9 +54,10 @@ def main():
         imports = {s["name"] for s in meta["symbols"] if s["name"] and not s["defined"]}
         if (meta["needed"] != ["libc.so.3"] or meta["interpreter"] != "/usr/lib/ldqnx.so.2"
                 or imports != set(functions)):
-            raise ValueError("Unexpected loader dependencies or libc imports")
-        output.replace(build / "loader_check")
-    print("Built build/loader_check. Test on QNX before release.")
+            raise ValueError(f"Unexpected dependencies or libc imports: {imports ^ set(functions)}")
+        dest = build / ("qnx_instance" if args.instance else "loader_check")
+        output.replace(dest)
+    print("Built", dest)
 
 
 if __name__ == "__main__":

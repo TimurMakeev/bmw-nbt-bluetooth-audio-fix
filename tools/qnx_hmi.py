@@ -11,7 +11,7 @@ from qnx_menu import capture
 from qnx_probe import ROOT, STARTUP, contents, verify
 
 
-def prepare(source, work, out, lifecycle=None):
+def prepare(source, work, out, lifecycle=None, *, manager=False):
     from inspect_nbt_ifs import find_imagefs
     from repack_nbt_ifs import repack
 
@@ -27,6 +27,12 @@ def prepare(source, work, out, lifecycle=None):
     command = (b"/boot/bin/sh /probe/hmi.sh stage || exit 2; " + launch + sep +
                b" /boot/bin/on -p 13 /boot/bin/sh /probe/hmi.sh watch $hmi_probe_pid; "
                b"wait $hmi_probe_pid; echo HMI_RUN_EXIT=$?")
+    if manager:
+        if lifecycle:
+            raise ValueError("Manager test requires the unchanged plugin manifest")
+        from qnx_manager import verify_profile
+        verify_profile(contents(data, entries["boot/bin/HmiMain3D"]), ROOT / "autostart")
+        command = command.replace(b"/probe/hmi.sh watch", b"/probe/bmw.sh watch")
     if lifecycle:
         # The guest shell remains the parent of both HMI instances.
         command = b"/boot/bin/sh /probe/lifecycle.sh; echo HMI_PROBE_DONE $?"
@@ -37,6 +43,9 @@ def prepare(source, work, out, lifecycle=None):
     additions = {"probe/hmi.sh": ROOT / "tools/qnx_hmi.sh",
                  "probe/mock_media": ROOT / "tools/qnx_fixture.sh",
                  "fs/sda0/bin/cksum": ROOT / "tools/qnx_fixture.sh"}
+    if manager:
+        additions["probe/bmw.sh"] = ROOT / "tools/qnx_manager.sh"
+        additions["probe/qnx_instance"] = ROOT / "build/qnx_instance"
     for name in ("supervisor", "boot.sh"):
         additions["probe/" + name] = ROOT / "autostart" / name
     for name in ("libNbtBtAudioPatch.so", "NbtBtAudioPatch.manifest", "NbtBtAudioPatch.xml",
@@ -167,7 +176,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--emulator", type=Path, required=True)
     parser.add_argument("--ifs", type=Path, required=True)
-    parser.add_argument("--lifecycle", type=Path, help="Guest-only factory adapter (.so)")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--lifecycle", type=Path, help="Guest-only factory adapter (.so)")
+    mode.add_argument("--manager", action="store_true", help="BMW HMIControl, original plugin and manifest")
     args = parser.parse_args()
     verify()
     emulator = args.emulator.resolve(strict=True)
@@ -177,9 +188,12 @@ def main():
     out = Path(tempfile.mkdtemp(prefix="hmi-", dir=base))
     print(out, flush=True)
     scratch = out if str(out).isascii() else emulator / "work"
+    if args.manager:
+        import qnx_manager
     with tempfile.TemporaryDirectory(prefix="nbt-hmi-", dir=scratch) as tmp:
-        image = prepare(args.ifs.resolve(strict=True), Path(tmp), out, args.lifecycle)
-        result = capture(emulator, image, plugin=True, out=out, lifecycle=bool(args.lifecycle))
+        image = prepare(args.ifs.resolve(strict=True), Path(tmp), out, args.lifecycle, manager=args.manager)
+        result = capture(emulator, image, plugin=True, out=out, lifecycle=bool(args.lifecycle),
+                         monitor=qnx_manager.monitor if args.manager else None)
     log = (out / "serial_com1.log").read_text(errors="replace")
     print("\n".join(s for s in log.splitlines() if re.search(
         "HMI_PROBE|APP_CYCLE|SUPERVISOR_|WORKER_ALIVE|NbtBtAudioPatch|WAITING_FOR_MEDIA|KEYBOARD_EVENT_POSTED", s)))
@@ -187,9 +201,14 @@ def main():
             or result.get("collector_error") or result["hmi"]["loader_fatal"]
             or result["hmi"]["crash_signal"] or result["hmi"]["exit_code"] is not None):
         raise SystemExit("HMI probe incomplete")
-    evidence = validate_lifecycle(out) if args.lifecycle else validate(out)
+    if args.manager:
+        evidence = qnx_manager.validate_manager(out)
+        marker = "BMW_MANAGER_RELOAD_OK"
+    else:
+        evidence = validate_lifecycle(out) if args.lifecycle else validate(out)
+        marker = "HMI_LIFECYCLE_OK" if args.lifecycle else "HMI_PLUGIN_RESTART_AND_MENU_OK"
     (out / "evidence.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
-    print("HMI_LIFECYCLE_OK" if args.lifecycle else "HMI_PLUGIN_RESTART_AND_MENU_OK")
+    print(marker)
 
 
 if __name__ == "__main__":

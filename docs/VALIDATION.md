@@ -18,7 +18,13 @@ with an unchanged PID across four process snapshots. The plugin logged a
 single spawn in total and one worker heartbeat per HMI process. The host
 reconnected the renderer and input devices between HMI processes. All six
 menu frames matched the baseline.
-An unload initiated by BMW after the app enters normal operation remains untested.
+In the separate `--manager` profile, the original BMW HMIControl service
+handled two PluginUnload/PluginLoad cycles per boot in two fresh VMs with the shipped
+manifest and library. No factory adapter was present. A separate read-only
+process verified the instance was cleared and restored twice while the
+library remained pinned. A repeated unload returned error 04 as expected.
+The same HMI and supervisor stayed alive within each boot. The menu matched
+all three baseline frames after the final reload in both runs.
 Generation changes and incomplete rollback were exercised with simulated media only.
 See the [guest results and reproduction commands](NBT_EMULATOR_RESULTS.md).
 

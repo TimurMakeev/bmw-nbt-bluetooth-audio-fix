@@ -118,6 +118,24 @@ compatibility, perform an on-car test, or justify bypassing an integrity failure
 in a downloaded release. A changed helper invalidates an older successful
 vehicle-test receipt; repeat the RAM test before installing autostart.
 
+### Read-only instance observer for BMW HMIControl
+
+Use the same Windows toolchain and header tree as for the loader probe.
+The following command builds only `build/qnx_instance`. This separate guest
+process opens the test HMI address space read-only. It checks the executable
+and plugin mapping and reports three values from the V2 plugin once per second.
+It never calls the factory. The normal release bundle contains no observer.
+
+```powershell
+py -3.13 -B tools\build_loader.py --zig .local\devtools\ziglang\zig.exe --openqnx .local\openqnx --instance
+```
+
+The [host test](../tools/qnx_manager.py) checks the HMI and plugin SHA-256
+before building the IFS. The V2 ELF symbol table puts `instance`,
+`worker_started` and `pinned_image` at offsets `0x2488`, `0x248c` and
+`0x2490`. Recheck the layout and the firmware's HMIControl interface for any
+new build. See the [QNX results and commands](NBT_EMULATOR_RESULTS.md).
+
 ### Disposable HMI lifecycle adapter
 
 Use the same Zig and OpenQNX headers described above. The adapter resolves

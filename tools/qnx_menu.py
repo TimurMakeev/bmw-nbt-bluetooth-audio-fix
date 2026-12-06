@@ -75,7 +75,7 @@ def main():
     capture(args.emulator, args.ifs)
 
 
-def capture(emulator, image, *, plugin=False, out=None, lifecycle=False):
+def capture(emulator, image, *, plugin=False, out=None, lifecycle=False, monitor=None):
     work = emulator.resolve(strict=True) / "work"
     sys.dont_write_bytecode = True
     sys.path[:0] = [str(work / "graphics-port" / name) for name in ("hmi-runner", "native-controls")]
@@ -147,7 +147,8 @@ def capture(emulator, image, *, plugin=False, out=None, lifecycle=False):
     workers = []
 
     def ready(info):
-        worker = threading.Thread(target=record, args=(info,))
+        worker = (threading.Thread(target=monitor, args=(info, stop, out)) if monitor
+                  else threading.Thread(target=record, args=(info,)))
         workers.append(worker)
         worker.start()
 
