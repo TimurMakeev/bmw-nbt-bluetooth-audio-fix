@@ -6,6 +6,48 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 import run
+from fixtures import audio_image, timer_image
+from prepare import MissingPlayStateMonitor, Unsupported
+
+
+class AudioFallbackTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name)
+        self.files = {'NBTMediaMainApp': timer_image().replace(b'PlayStateMonitor', b'XlayStateMonitor'),
+                      'libNmeAvrcp.so': audio_image(0xe9d9)}
+
+    def test_requires_explicit_consent(self):
+        for answer in ('0', '1'):
+            with patch('builtins.input', side_effect=['', answer]) as prompt:
+                records = run.plan_test(self.files, self.folder, 'both', False)
+            self.assertEqual(prompt.call_count, 2)
+            self.assertEqual([r['module'] for r in records], ['libNmeAvrcp.so'] if answer == '1' else [])
+
+    def test_check_and_timer_never_offer_audio(self):
+        with patch('run.confirm') as ask:
+            for mode, check in [('both', True), ('timer', False)]:
+                with self.assertRaises(MissingPlayStateMonitor):
+                    run.plan_test(self.files, self.folder, mode, check)
+            ask.assert_not_called()
+
+    def test_other_failures_never_offer_audio(self):
+        with patch('run.confirm') as ask:
+            for app, lib in [(timer_image()+b'PlayStateMonitor\0', audio_image()),
+                             (timer_image().replace(b'RequestPlay', b'RequestStop'), audio_image()),
+                             (b'invalid', audio_image()),
+                             (self.files['NBTMediaMainApp'], audio_image()*2)]:
+                with self.assertRaises(Unsupported):
+                    run.plan_test({'NBTMediaMainApp': app, 'libNmeAvrcp.so': lib}, self.folder, 'both', False)
+            ask.assert_not_called()
+
+    def test_supported_plans_keep_selected_mode(self):
+        self.files['NBTMediaMainApp'] = timer_image()
+        with patch('run.confirm') as ask:
+            for mode, count in [('both', 2), ('audio', 1), ('timer', 1)]:
+                self.assertEqual(len(run.plan_test(self.files, self.folder, mode, False)), count)
+            ask.assert_not_called()
 
 class FakeSession:
     def __init__(self):

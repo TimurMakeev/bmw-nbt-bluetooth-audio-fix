@@ -515,11 +515,15 @@ class DiscoveryAndMenuTests(unittest.TestCase):
         for answer in ('1', '0'):
             folder = self.folder/('test-first' if answer == '1' else 'test-second')
             folder.mkdir()
+            plan = [{'module': 'NBTMediaMainApp'}, {'module': 'libNmeAvrcp.so'}]
+            (folder/'plan.json').write_text(json.dumps(plan))
             with patch('builtins.input', side_effect=['', answer]):
                 run.record_sound_result(folder)
             self.assertEqual((folder/'observation.txt').read_text().strip(), answer)
             actions = [command for title, command in state.inspect_patch(session)[1]]
             self.assertEqual('autostart install' in actions, answer == '1')
+            (folder/'plan.json').write_text(json.dumps(plan[1:]))
+            self.assertNotIn('autostart install', [cmd for _, cmd in state.inspect_patch(session)[1]])
 
     def test_no_write_on_cancel_or_state_change(self):
         session = MagicMock(vehicle=CAR, identity={'host': HEAD})

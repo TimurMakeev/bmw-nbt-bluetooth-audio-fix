@@ -53,7 +53,7 @@ The menu is in Russian. **Selecting the car does not apply the patch.** Press `0
 
 No BMW coding is needed for the first test. Have a voice message **longer than 30 seconds** ready.
 
-1. Choose **«Применить RAM-патч и проверить звук»** (apply the temporary patch and test audio) and confirm. Stop if the compatibility checks fail.
+1. Choose **«Применить RAM-патч и проверить звук»** (apply the temporary patch and test audio) and confirm. If the app cannot find `PlayStateMonitor` but recognizes the audio module, it offers an audio-only test. Enter `1` to continue or `0` to cancel. This mode leaves the playback timer unchanged and does not support autostart.
 2. **Before the patch**, press Enter when prompted, play the message and wait for the first 60-second check to finish.
 3. Rewind the message and pause it. Press Enter when prompted to apply the patch. Wait for **«ПАТЧ АКТИВЕН БЕЗ ОГРАНИЧЕНИЯ ВРЕМЕНИ»** (patch active with no time limit).
 4. **After the patch**, switch iDrive to radio and back to Bluetooth. When prompted, press Enter and play the same message again. Wait for the second check to finish.

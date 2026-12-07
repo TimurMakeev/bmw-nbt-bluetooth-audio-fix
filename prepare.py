@@ -14,6 +14,10 @@ class Unsupported(ValueError):
     pass
 
 
+class MissingPlayStateMonitor(Unsupported):
+    pass
+
+
 class Elf:
     def __init__(self, data):
         self.b = data
@@ -130,7 +134,10 @@ def timer_plan(data):
     e = Elf(data)
     if e.kind != 2:
         raise Unsupported('NBTMediaMainApp должен быть ET_EXEC')
-    name = unique(data, b'PlayStateMonitor\0')
+    marker = b'PlayStateMonitor\0'
+    if marker not in data:
+        raise MissingPlayStateMonitor('В NBTMediaMainApp не найден PlayStateMonitor.')
+    name = unique(data, marker)
     # Entire timer handler, except the relocation-dependent tail-jump displacement.
     prefix = bytes.fromhex('5589e583ec088b55088b420880787400742883787c00752283b88c000000067519c7450c000000008b42048b80a4020000894508c9')
     h = unique(data, prefix)

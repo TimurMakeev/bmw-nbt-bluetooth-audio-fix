@@ -67,6 +67,15 @@ def inspect_patch(session):
     if manual.is_file():
         return 'Есть незавершённый ручной сеанс другого устройства. Сохраните его план отката.', []
     actions = [('Применить RAM-патч и проверить звук', 'test')]
-    if sound_confirmed(latest_observation(DATA)):
+    observation = latest_observation(DATA)
+    if sound_confirmed(observation) and full_plan(observation.parent):
         actions.append(('Установить автозапуск после успешного теста звука', 'autostart install'))
     return 'Пакет и работающий патч не обнаружены.', actions
+
+
+def full_plan(folder):
+    try:
+        records = json.loads((folder/'plan.json').read_text(encoding='utf-8'))
+        return [r['module'] for r in records] == ['NBTMediaMainApp', 'libNmeAvrcp.so']
+    except (OSError, ValueError, KeyError, TypeError):
+        return False

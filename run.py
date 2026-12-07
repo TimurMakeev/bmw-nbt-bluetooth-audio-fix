@@ -16,7 +16,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from prepare import Unsupported, audio_plan, timer_plan, unpack, write_plan
+from prepare import MissingPlayStateMonitor, audio_plan, timer_plan, unpack, write_plan
 from host import DATA, confirm, crc
 from ssh_transport import Connection
 
@@ -165,7 +165,7 @@ def rollback(session, recovery, helper):
             (folder/'rollback-check.log').write_bytes(r.stdout+r.stderr)
             if r.returncode==0 and b'CHECK_OK_NO_CHANGES' in r.stdout:
                 (DATA/'active-session.json').unlink(missing_ok=True)
-                print('ОТКАТ ПОДТВЕРЖДЁН: исходные байты обоих выбранных участков проверены в памяти.',flush=True)
+                print('ОТКАТ ПОДТВЕРЖДЁН. Исходные байты проверены в памяти.',flush=True)
                 return
             raise RuntimeError('Модуль не активен, но исходные байты проверить не удалось; смотри rollback-check.log.')
         if lock.returncode not in (0,1):
@@ -179,6 +179,30 @@ def record_sound_result(folder):
     (folder/'observation.txt').write_text('1\n' if passed else '0\n', encoding='utf-8', newline='\n')
     if not passed:
         print('Тест звука не пройден. Патч остаётся активным. Выберите «Откатить ручной патч и проверить память».')
+
+
+def plan_test(files, folder, mode, check_only):
+    records = []
+    if mode in ('timer', 'both'):
+        app = unpack(files['NBTMediaMainApp'])
+        (folder/'NBTMediaMainApp.elf').write_bytes(app)
+        try:
+            records.append(timer_plan(app))
+        except MissingPlayStateMonitor as exc:
+            if mode != 'both' or check_only:
+                raise
+            print(exc)
+            audio = audio_plan(files['libNmeAvrcp.so'])
+            print('Аудиопатч может сохранить звук Bluetooth на паузе. '
+                  'Таймер воспроизведения останется без изменений. '
+                  'Автозапуск для этого режима недоступен.')
+            if not confirm('Применить только аудиопатч и проверить звук?'):
+                print('Тест отменён. Патч не применялся.')
+                return []
+            return [audio]
+    if mode in ('audio', 'both'):
+        records.append(audio_plan(files['libNmeAvrcp.so']))
+    return records
 
 
 def main(argv=None, settings=None, connected=None):
@@ -213,12 +237,9 @@ def main(argv=None, settings=None, connected=None):
             print('Скачиваю фактические бинарники и проверяю код…',flush=True)
             # Keep both originals even if a later structural check refuses this version.
             files={name:s.pull(name) for name in REMOTE_FILES}
-            records=[]
-            if a.mode in ('timer','both'):
-                app=unpack(files['NBTMediaMainApp'])
-                (folder/'NBTMediaMainApp.elf').write_bytes(app)
-                records.append(timer_plan(app))
-            if a.mode in ('audio','both'):records.append(audio_plan(files['libNmeAvrcp.so']))
+            records = plan_test(files, folder, a.mode, a.check_only)
+            if not records:
+                return
             write_plan(records,folder)
             s.log('processes-before.txt','pidin arguments')
             s.call('umask 077; mkdir '+shlex.quote(s.remote))
