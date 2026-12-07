@@ -1,19 +1,20 @@
 # BMW NBT Bluetooth Audio Fix
 
-Voice messages and Reels go silent when you pause music? Try this fix for **BMW NBT**. It does not support NBT EVO.
+[**Download ZIP for Windows and macOS**](https://github.com/TimurMakeev/bmw-nbt-bluetooth-audio-fix/archive/refs/heads/main.zip) · [Русский](README.md)
 
-[**Download ZIP**](https://github.com/TimurMakeev/bmw-nbt-bluetooth-audio-fix/archive/refs/heads/main.zip) · [Русский](README.md)
+For voice messages and Reels over Bluetooth on **BMW NBT**. NBT EVO is unsupported.
 
-You need a **BMW ENET** cable (OBD-II to Ethernet) and a Windows laptop or Mac. First launch requires internet access and [Python 3.10+](https://www.python.org/downloads/).
+## Enable autostart
 
-1. **Extract the entire ZIP.** With the car parked, switch on the ignition, connect your laptop to the car with the cable and play music over Bluetooth.
-2. Open **`start.cmd`** on Windows or **`start.command`** on Mac.
-3. Check your car’s VIN and press **Enter**. If asked to save a key, [verify it](docs/GUIDE.en.md#connect-enet) and press `1` and Enter.
-4. Select **«Применить RAM-патч и проверить звук»** (apply the patch and test audio) with `1` and Enter. Press `1` and Enter again to confirm.
-5. Follow the prompts and test a voice message longer than 30 seconds. Enter `1` if everything works or `0` if it doesn't, then press Enter.
+You need a laptop and a **BMW ENET** cable (OBD-II to Ethernet). First launch requires internet access and [Python 3.10+](https://www.python.org/downloads/).
 
-## NBT coding for autostart
+1. **Code the NBT.** Under **HU_NBT → 3000 HMI**, set `A4A`, `REMOTE_HMI` and `A4A_REMOTE_APPS` to `aktiv`. The program does not do this for you.
+2. Park the car, switch on the ignition, connect the laptop with the cable and play music over Bluetooth.
+3. **Extract the entire ZIP.** Open `start.cmd` on Windows or `start.command` on Mac. Check the VIN and press Enter. On first connection, [verify the key](docs/GUIDE.en.md#connect-enet).
+4. Select **«Установить автозапуск после успешного теста звука»** (install autostart). Confirm with `1` and Enter. Wait for **«УСТАНОВЛЕНО»** (installed). The patch starts the next time NBT boots.
 
-The manual test requires no coding. **Before installing autostart**, open **HU_NBT → 3000 HMI** and set `A4A`, `REMOTE_HMI` and `A4A_REMOTE_APPS` to `aktiv`. The program does not change these settings for you.
+**Missing the install option?** Choose «Применить RAM-патч и проверить звук» (test audio). If audio works, confirm the result and choose «Откатить ручной патч и проверить память» (roll back the manual patch). The install option appears after rollback. Audio-only mode does not support autostart.
 
-[Full guide](docs/GUIDE.en.md) · [Undo the patch](docs/GUIDE.en.md#undo-the-patch) · [Autostart](docs/GUIDE.en.md#enable-autostart) · [Troubleshooting](docs/GUIDE.en.md#troubleshooting)
+**Undo the patch.** Reconnect, select **«Отключить автозапуск и откатить патч»** (disable autostart and roll back) and confirm. Keep the cable connected until the operation finishes.
+
+[Full guide](docs/GUIDE.en.md) · [Troubleshooting](docs/GUIDE.en.md#troubleshooting)
