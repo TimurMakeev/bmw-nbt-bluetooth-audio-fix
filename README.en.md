@@ -29,7 +29,7 @@ If Bluetooth music from your iPhone works but voice messages and Reels go silent
 | Windows 10/11 | **`start.cmd`** | `.\start.cmd` in PowerShell |
 | macOS | **`start.command`** | `bash start.command` in Terminal |
 
-The first launch installs dependencies. If you see **«Автомобили не найдены»** (no cars found) at home, setup is complete. Press `0` and Enter. You can work offline in the car.
+The first launch installs dependencies from the Alibaba Cloud PyPI mirror (`mirrors.aliyun.com`). If you see **«Автомобили не найдены»** (no cars found) at home, setup is complete. Press `0` and Enter. You can work offline in the car.
 
 **Keep this folder.** The hidden `.local` folder holds your test results and rollback plan. Keep using the same copy. Do not rename or move it before rollback.
 

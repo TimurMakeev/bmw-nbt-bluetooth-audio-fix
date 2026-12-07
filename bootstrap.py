@@ -8,6 +8,7 @@ import venv
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+PIP_INDEX = 'https://mirrors.aliyun.com/pypi/simple/'
 
 
 def main(argv=None):
@@ -26,7 +27,10 @@ def main(argv=None):
     receipt = environment/'.nbt-requirements.sha256'
     if not receipt.is_file() or receipt.read_text(encoding='utf-8').strip() != digest:
         print('Устанавливаю зависимости терминальной утилиты…', flush=True)
-        subprocess.run([str(python), '-m', 'pip', 'install', '-r', str(requirements)], check=True)
+        subprocess.run([
+            str(python), '-m', 'pip', 'install', '--index-url', PIP_INDEX,
+            '--disable-pip-version-check', '-r', str(requirements),
+        ], check=True)
         receipt.write_text(digest+'\n', encoding='utf-8', newline='\n')
     subprocess.run([str(python), str(HERE/'verify_bundle.py')], check=True)
     if args == ['--setup-only']:
