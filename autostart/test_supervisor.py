@@ -23,7 +23,8 @@ class SupervisorTests(unittest.TestCase):
         self.scripts={};self.processes=[]
         for name in ('remote_install.sh','remote_update.sh','remote_disable.sh','boot.sh'):
             text=(HERE/name).read_text().replace('/var/opt/hmi/data/rw',str(self.rw)).replace('/fs/ram3',str(self.ram))
-            text=text.replace('sleep 3','sleep 0.01').replace('sleep 10','sleep 0.02').replace('sleep 1','sleep 0.01')
+            text=text.replace('PATH=/bin:', 'PATH='+str(self.root/'bin')+':/bin:')
+            text=text.replace('sleep 3','sleep 0.03').replace('sleep 10','sleep 0.02').replace('sleep 1','sleep 0.01')
             script=self.root/name;script.write_text(text);self.scripts[name]=script
         self.supervisor=self.root/'supervisor'
         subprocess.run(['cc','-Wall','-Wextra','-Werror','-O1',
@@ -37,25 +38,48 @@ T='''+str(self.root)+'''
 P='''+str(self.p)+'''
 LOCK='''+str(self.lock)+'''
 echo "$1" >> "$T/calls"
+event() { eval "printf '%s' '$1' >&$EF"; }
+restored_event() {
+ if test -f "$T/missing-event"; then return; fi
+ if test -f "$T/bad-event"; then event X; else event R; fi
+ while test -f "$T/hold-eof"; do sleep 0.01; done
+}
 case "$1" in
 --identity) test ! -f "$T/fail-check" || exit 2; cat "$T/generation";;
 --check) test ! -f "$T/fail-check";;
 --selftest) test ! -f "$T/fail-selftest";;
 --stop) touch "$T/stop";;
---apply-enabled-identity)
+--apply-enabled-event)
+ EF=$4
  cmp -s "$T/generation" "$3" || exit 2
  test -f "$P/enabled" || exit 2
- if test -f "$T/fail-apply"; then exit 3; fi
+ if test -f "$T/fail-apply"; then echo ROLLBACK_CONFIRMED_BY_GUARD; exit 3; fi
  mkdir "$LOCK" || exit 2
  cp "$3" "$T/active-generation"
+ event A
  echo PATCH_ACTIVE_UNTIL_MANUAL_ROLLBACK
  touch "$LOCK/ready"
  if test -f "$T/oneshot"; then rm -f "$P/enabled"; fi
  while test -f "$P/enabled" && test ! -f "$T/stop" && cmp -s "$T/generation" "$T/active-generation"; do sleep 0.01; done
  rm -f "$T/stop"
  if test -f "$T/fail-restore"; then exit 3; fi
+ if test -f "$T/guard-restore"; then
+  rm "$T/guard-restore"
+  (
+   touch "$T/guard-pending"
+   while test -f "$T/hold-guard"; do sleep 0.01; done
+   rm "$LOCK/ready"
+   rmdir "$LOCK"
+   echo ROLLBACK_CONFIRMED_BY_GUARD
+   restored_event
+   rm "$T/guard-pending"
+  ) &
+  exit 137
+ fi
  rm "$LOCK/ready"
  rmdir "$LOCK"
+ echo ROLLBACK_CONFIRMED_BY_GUARD
+ restored_event
  echo ALL_ORIGINAL_BYTES_RESTORED;;
 *) exit 2;;
 esac
@@ -70,6 +94,8 @@ esac
     def tearDown(self):
         if self.p.exists():(self.p/'enabled').unlink(missing_ok=True)
         (self.root/'stop').touch()
+        (self.root/'hold-eof').unlink(missing_ok=True)
+        (self.root/'hold-guard').unlink(missing_ok=True)
         for p in self.processes:
             try:p.wait(timeout=2)
             except subprocess.TimeoutExpired:
@@ -103,7 +129,7 @@ esac
             if predicate():return
             time.sleep(.01)
         self.fail('condition timeout; calls='+repr(self.calls())+' log='+((self.r/'boot.log').read_text() if (self.r/'boot.log').exists() else 'absent'))
-    def active(self,count=1):return self.calls().count('--apply-enabled-identity')>=count and (self.lock/'ready').is_file()
+    def active(self,count=1):return self.calls().count('--apply-enabled-event')>=count and (self.lock/'ready').is_file()
     def test_native_lock_survives_exec_and_releases_on_exit(self):
         r=subprocess.run([str(self.supervisor),'--selftest'],capture_output=True,text=True,timeout=8)
         self.assertEqual(r.returncode,0,r.stderr);self.assertIn('SELFTEST_OK',r.stdout)
@@ -148,12 +174,12 @@ esac
         self.begin();self.wait(lambda:self.active())
     def test_late_bluetooth_and_stable_generation(self):
         self.ready();(self.root/'fail-check').touch();self.begin()
-        self.wait(lambda:self.calls().count('--identity')>=7);self.assertNotIn('--apply-enabled-identity',self.calls())
+        self.wait(lambda:self.calls().count('--identity')>=7);self.assertNotIn('--apply-enabled-event',self.calls())
         (self.root/'fail-check').unlink();self.wait(lambda:self.active())
         self.assertGreaterEqual(self.calls().count('--identity'),12)
     def test_selftest_failure_never_applies(self):
         self.ready();(self.root/'fail-selftest').touch();p=self.begin();self.assertNotEqual(p.wait(timeout=3),0)
-        self.assertNotIn('--apply-enabled-identity',self.calls())
+        self.assertNotIn('--apply-enabled-event',self.calls())
         self.begin();time.sleep(.12)
         self.assertEqual(self.calls().count('--selftest'),1)
     def test_new_start_time_reapplies_without_hmi_restart(self):
@@ -162,19 +188,79 @@ esac
         self.wait(lambda:self.active(2));self.assertIsNone(p.poll())
     def test_clean_stop_reapplies_same_generation(self):
         self.ready();self.begin();self.wait(lambda:self.active());(self.root/'stop').touch();self.wait(lambda:self.active(2))
+    def guardian_failure(self,hold=False):
+        self.ready();(self.root/'guard-restore').touch()
+        if hold:(self.root/'hold-guard').touch()
+        self.begin();self.wait(lambda:self.active());(self.root/'stop').touch()
+    def test_delayed_guardian_restore_retries_same_generation(self):
+        self.guardian_failure(hold=True)
+        self.wait(lambda:(self.root/'guard-pending').exists())
+        time.sleep(.15);self.assertEqual(self.calls().count('--apply-enabled-event'),1)
+        (self.root/'hold-guard').unlink();self.wait(lambda:self.active(2))
+        log=(self.r/'boot.log').read_text()
+        self.assertIn('PATCH_SESSION_EXIT result=0',log)
+        self.assertIn('SESSION_RESTORED_EVENT',(self.r/'patch.previous.log').read_text())
+        self.assertNotIn('COOLDOWN',log)
+        self.assertEqual(self.calls().count('--selftest'),2)
+    def test_guardian_confirmation_does_not_override_bad_original_bytes(self):
+        self.guardian_failure(hold=True);self.wait(lambda:(self.root/'guard-pending').exists())
+        (self.root/'fail-check').touch();(self.root/'hold-guard').unlink()
+        self.wait(lambda:not self.lock.exists());time.sleep(.15)
+        self.assertEqual(self.calls().count('--apply-enabled-event'),1)
+        (self.root/'fail-check').unlink();self.wait(lambda:self.active(2))
+    def test_live_old_helper_blocks_guardian_recovery(self):
+        (self.root/'fake-processes').write_text('123 '+str(self.p/'ram_patch')+' --apply-enabled-event\n')
+        self.guardian_failure();self.wait(lambda:not self.lock.exists())
+        time.sleep(.2);self.assertEqual(self.calls().count('--apply-enabled-event'),1)
+        (self.root/'fake-processes').write_text('');self.wait(lambda:self.active(2))
+    def test_mismatched_recovery_identity_refused(self):
+        self.guardian_failure(hold=True);self.wait(lambda:(self.root/'guard-pending').exists())
+        (self.r/'recovery.identity').write_text('another launch\n')
+        (self.root/'hold-guard').unlink();self.wait(lambda:not self.lock.exists())
+        time.sleep(.2);self.assertEqual(self.calls().count('--apply-enabled-event'),1)
+    def test_disable_before_guardian_event_never_reapplies(self):
+        self.guardian_failure(hold=True)
+        self.wait(lambda:(self.root/'guard-pending').exists())
+        (self.p/'enabled').unlink();(self.root/'hold-guard').unlink();time.sleep(.2)
+        self.assertEqual(self.calls().count('--apply-enabled-event'),1)
+    def test_event_requires_eof_from_guardian(self):
+        (self.root/'hold-eof').touch();self.guardian_failure()
+        self.wait(lambda:not self.lock.exists())
+        time.sleep(.15);self.assertEqual(self.calls().count('--apply-enabled-event'),1)
+        self.assertNotIn('SESSION_RESTORED_EVENT',(self.r/'patch.log').read_text())
+        (self.root/'hold-eof').unlink();self.wait(lambda:self.active(2))
+    def test_missing_event_refused_even_with_guardian_log(self):
+        (self.root/'missing-event').touch();self.guardian_failure()
+        self.wait(lambda:not self.lock.exists());time.sleep(.2)
+        self.assertIn('SESSION_EVENT_UNCONFIRMED',(self.r/'patch.log').read_text())
+        self.assertEqual(self.calls().count('--apply-enabled-event'),1)
+    def test_malformed_event_refused(self):
+        (self.root/'bad-event').touch();self.guardian_failure()
+        self.wait(lambda:not self.lock.exists());time.sleep(.2)
+        self.assertIn('SESSION_EVENT_UNCONFIRMED',(self.r/'patch.log').read_text())
+        self.assertEqual(self.calls().count('--apply-enabled-event'),1)
+    def test_stale_guard_log_cannot_recover_failed_selftest(self):
+        self.ready();self.r.mkdir()
+        (self.r/'patch.log').write_text('PATCH_ACTIVE_UNTIL_MANUAL_ROLLBACK\nROLLBACK_CONFIRMED_BY_GUARD\n')
+        (self.r/'recovery.identity').write_bytes((self.root/'generation').read_bytes())
+        (self.root/'fail-selftest').touch();p=self.begin();self.assertNotEqual(p.wait(timeout=3),0)
+        self.assertFalse((self.r/'recovery.identity').exists())
+        self.begin();time.sleep(.15)
+        self.assertEqual(self.calls().count('--selftest'),1)
+        self.assertNotIn('--apply-enabled-event',self.calls())
     def test_failed_apply_not_retried_same_generation(self):
         self.ready();(self.root/'fail-apply').touch();self.begin()
-        self.wait(lambda:self.calls().count('--apply-enabled-identity')==1);time.sleep(.15)
-        self.assertEqual(self.calls().count('--apply-enabled-identity'),1)
+        self.wait(lambda:self.calls().count('--apply-enabled-event')==1);time.sleep(.15)
+        self.assertEqual(self.calls().count('--apply-enabled-event'),1)
         (self.root/'fail-apply').unlink();(self.root/'generation').write_text('NBTMediaMainApp 101 1235 82ad14e\nlibNmeAvrcp.so 200 5678 b9039939\n')
         self.wait(lambda:self.active(2))
     def test_unfinished_restore_blocks_even_new_generation(self):
         self.ready();self.begin();self.wait(lambda:self.active());(self.root/'fail-restore').touch()
         (self.root/'generation').write_text('new-generation\n');self.wait(lambda:(self.r/'state').read_text().strip()=='WAITING_FOR_PATCH_OR_RESTORE')
-        time.sleep(.1);self.assertEqual(self.calls().count('--apply-enabled-identity'),1);self.assertTrue(self.lock.exists())
+        time.sleep(.1);self.assertEqual(self.calls().count('--apply-enabled-event'),1);self.assertTrue(self.lock.exists())
     def test_two_supervisors_only_one_writer(self):
         self.ready();self.begin();self.wait(lambda:self.active());second=self.begin();self.assertEqual(second.wait(timeout=2),0)
-        self.assertEqual(self.calls().count('--apply-enabled-identity'),1)
+        self.assertEqual(self.calls().count('--apply-enabled-event'),1)
     def test_killed_waiting_supervisor_releases_record_lock(self):
         self.ready();(self.root/'fail-check').touch();first=self.begin();self.wait(lambda:len(self.calls())>=2)
         os.killpg(first.pid,signal.SIGKILL);first.wait(timeout=2)
@@ -187,7 +273,7 @@ esac
     def test_disable_while_waiting_does_not_apply(self):
         self.ready();(self.root/'fail-check').touch();p=self.begin();self.wait(lambda:len(self.calls())>=2)
         r=self.run_script('remote_disable.sh',self.helper);self.assertNotEqual(r.returncode,0);p.wait(timeout=2)
-        self.assertNotIn('--apply-enabled-identity',self.calls())
+        self.assertNotIn('--apply-enabled-event',self.calls())
     def test_unconfirmed_rollback_never_reported_success(self):
         self.ready();self.begin();self.wait(lambda:self.active());(self.root/'fail-restore').touch()
         r=self.run_script('remote_disable.sh',self.helper);self.assertNotEqual(r.returncode,0)
@@ -210,6 +296,7 @@ esac
         r=self.run_script('remote_update.sh',stage);self.assertEqual(r.returncode,0,r.stdout+r.stderr)
         self.assertEqual(p.wait(timeout=2),0);self.assertFalse(self.lock.exists())
         self.assertFalse((self.r/'patch.log').exists());self.assertFalse((self.r/'blocked.identity').exists())
+        self.assertFalse((self.r/'recovery.identity').exists())
     def test_update_failure_after_first_publication_restores_disabled_old(self):
         self.ready();(self.p/'private-coding-backup').write_text('keep');stage=self.update_stage()
         s=self.scripts['remote_update.sh'];s.write_text(s.read_text().replace('mv "$B" "$D"','false'))

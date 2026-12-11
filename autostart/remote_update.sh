@@ -103,7 +103,7 @@ while read expected size path; do
 done < "$P/package.cksum"
 # Old owner ended and originals were verified above. Archive its generation
 # latches/logs so a new release is not mistaken for an old failed/active session.
-for f in blocked.identity stable.identity state patch.log; do
+for f in blocked.identity recovery.identity stable.identity state patch.log; do
     if test -f "$R/$f"; then mv "$R/$f" "$BACKUP/previous-$f"; fi
 done
 echo 1 > "$P/enabled.tmp"

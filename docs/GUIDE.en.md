@@ -112,7 +112,7 @@ Keep `.local` private. It contains files from the car and connection details. Re
 
 ## What has been tested
 
-On one NBT running `002.017.007` the owner confirmed audio and screen response after [one diagnostic restart](VEHICLE_TEST_2026-12-06.md). A display freeze previously occurred after extended parking. **Real vehicle sleep with V2 is still untested.** Automatic ENET login has been tested on a simulator and still needs a vehicle test.
+On one NBT running `002.017.007` the owner confirmed audio and screen response after [one diagnostic restart](VEHICLE_TEST_2026-12-06.md). On December 11, automatic SSH activation and [recovery after a guardian-confirmed rollback](VEHICLE_TEST_2026-12-11.md) were tested on the same car. A display freeze previously occurred after extended parking. **Real vehicle sleep with the updated supervisor is still untested.**
 
 Anyone with a copy of this program can recover the activation data and SSH password. Connect ENET directly and use the program only on a vehicle you own or have permission to service.
 
@@ -145,6 +145,8 @@ The program checks two modules from your NBT and verifies the running code befor
 | `002.049.003` | Only the audio pattern was found. Full patch refused |
 
 V2 logs in `/fs/ram3/nbt-bt-autostart/` disappear on a full restart. Use `logs` to save them before restarting. For `PACKAGE_REFUSED` or `FIRMWARE_REFUSED`, check for changes to installed files or firmware. A firmware update requires a new compatibility check.
+
+After an abnormal exit of an active patch, each session's private pipe carries an applied acknowledgement from the writer and a rollback acknowledgement from its guardian. Recovery requires both acknowledgements, EOF, writer termination, no old helper or lock, and fresh checks of original instructions. There is no fixed recovery delay after that event. Native selftests, generation checks and stopped-target write guards remain mandatory. Cold startup still uses the stability window; unavailable media is retried every 3 seconds. Unfinished rollback, malformed/missing events, failed application and failed selftest remain blocked. This event-driven build has passed local tests but is not yet installed or timed on a car; the recorded 16.9-second result belongs to the previous build.
 
 [Autostart V2 and upgrades](AUTOSTART_V2.md) · [Validation and limits](VALIDATION.md) · [QNX emulator](NBT_EMULATOR_RESULTS.md) · [Build and tests](DEVELOPMENT.md)
 

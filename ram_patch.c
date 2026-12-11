@@ -40,6 +40,14 @@ typedef struct {
 static volatile sig_atomic_t interrupted;
 static int require_enabled;
 static int identity_only;
+/* Private per-launch pipe inherited by the guardian. Never a shared FIFO/log. */
+static int event_fd=-1;
+static int session_event(char event) {
+    ssize_t n;
+    if(event_fd<0)return 0;
+    do {n=write(event_fd,&event,1);} while(n<0&&errno==EINTR);
+    return n==1?0:-1;
+}
 static void on_signal(int s) { interrupted=s; }
 static int stop_requested(void) {
     return access(STOPFILE,F_OK)==0 || (require_enabled && access(ENABLEFILE,F_OK)!=0);
@@ -429,6 +437,9 @@ static pid_t watchdog(Patch *p,int n,int *notify_fd) {
         }
         release_lock();
         puts("ROLLBACK_CONFIRMED_BY_GUARD");
+        /* All debug descriptors are closed and rollback has finished. The
+         * receiver also waits for EOF: neither writer may remain alive. */
+        session_event('R');
         _exit(0);
     }
     close(pipefd[0]);*notify_fd=pipefd[1];return child;
@@ -528,16 +539,24 @@ int main(int argc,char **argv) {
         close(fd);puts("STOP_REQUESTED");return 0;
     }
     if(!((argc==3 && (!strcmp(argv[1],"--check")||!strcmp(argv[1],"--identity")||!strcmp(argv[1],"--apply")||!strcmp(argv[1],"--apply-enabled")))||
-         (argc==4 && (!strcmp(argv[1],"--start")||!strcmp(argv[1],"--apply-enabled-identity"))))) {
-        fputs("Usage: ram_patch --selftest | --stop | --check plan | --identity plan | --apply plan | --apply-enabled plan | --apply-enabled-identity plan identity | --start plan log\n",stderr);return 2;
+         (argc==4 && (!strcmp(argv[1],"--start")||!strcmp(argv[1],"--apply-enabled-identity")))||
+         (argc==5 && !strcmp(argv[1],"--apply-enabled-event")))) {
+        fputs("Usage: ram_patch --selftest | --stop | --check plan | --identity plan | --apply plan | --apply-enabled plan | --apply-enabled-identity plan identity | --apply-enabled-event plan identity fd | --start plan log\n",stderr);return 2;
     }
-    require_enabled=!strcmp(argv[1],"--apply-enabled")||!strcmp(argv[1],"--apply-enabled-identity");
+    if(argc==5) {
+        char *end;long fd=strtol(argv[4],&end,10);struct stat st;int flags;
+        if(*end||fd<3||fd>1023||fstat((int)fd,&st)||!S_ISFIFO(st.st_mode))return 2;
+        flags=fcntl((int)fd,F_GETFL);
+        if(flags<0||(flags&O_ACCMODE)!=O_WRONLY)return 2;
+        event_fd=(int)fd;
+    }
+    require_enabled=!strcmp(argv[1],"--apply-enabled")||!strcmp(argv[1],"--apply-enabled-identity")||event_fd>=0;
     identity_only=!strcmp(argv[1],"--identity");
     if(require_enabled && access(ENABLEFILE,F_OK)!=0) {puts("AUTOSTART_DISABLED_NO_CHANGES");return 2;}
     count=plan(argv[2],patches);if(count<0) {fputs("INVALID_PLAN\n",stderr);return 2;}
     for(i=0;i<count;++i) if(resolve(&patches[i])) {fputs("PREFLIGHT_FAILED_NO_CHANGES\n",stderr);return 2;}
     if(identity_only)return generation(patches,count,NULL)?2:0;
-    if(!strcmp(argv[1],"--apply-enabled-identity")&&generation(patches,count,argv[3])) {
+    if((!strcmp(argv[1],"--apply-enabled-identity")||event_fd>=0)&&generation(patches,count,argv[3])) {
         fputs("GENERATION_CHANGED_NO_WRITES\n",stderr);return 2;
     }
     if(!strcmp(argv[1],"--check")) {puts("CHECK_OK_NO_CHANGES");return 0;}
@@ -557,6 +576,7 @@ int main(int argc,char **argv) {
     for(i=0;i<count;++i) {
         if(interrupted||stop_requested()||change(&patches[i],1)) {failed=1;break;}
     }
+    if(!failed&&session_event('A'))failed=1;
     if(!failed) {
         puts("PATCH_ACTIVE_UNTIL_MANUAL_ROLLBACK");
         while(!interrupted&&!stop_requested()) {
