@@ -112,7 +112,7 @@ Keep `.local` private. It contains files from the car and connection details. Re
 
 ## What has been tested
 
-On one NBT running `002.017.007` the owner confirmed audio and screen response after [one diagnostic restart](docs/VEHICLE_TEST_2026-12-06.md). A display freeze previously occurred after extended parking. **Real vehicle sleep with V2 is still untested.** Automatic ENET login has been tested on a simulator and still needs a vehicle test.
+On one NBT running `002.017.007` the owner confirmed audio and screen response after [one diagnostic restart](docs/VEHICLE_TEST_2026-12-06.md). On December 11, automatic SSH activation and [recovery after a guardian-confirmed rollback](docs/VEHICLE_TEST_2026-12-11.md) were tested on the same car. A display freeze previously occurred after extended parking. **Real vehicle sleep with the updated supervisor is still untested.**
 
 Anyone with a copy of this program can recover the activation data and SSH password. Connect ENET directly and use the program only on a vehicle you own or have permission to service.
 
@@ -145,6 +145,8 @@ The program checks two modules from your NBT and verifies the running code befor
 | `002.049.003` | Only the audio pattern was found. Full patch refused |
 
 V2 logs in `/fs/ram3/nbt-bt-autostart/` disappear on a full restart. Use `logs` to save them before restarting. For `PACKAGE_REFUSED` or `FIRMWARE_REFUSED`, check for changes to installed files or firmware. A firmware update requires a new compatibility check.
+
+After an abnormal exit of an active patch, the supervisor can retry the same media generation only when the current session's guardian confirms rollback, the old helper processes and lock are gone, and the original instructions are readable again. It waits 30 seconds, repeats these checks, then runs the usual stability checks and native selftest. Unfinished rollback, failed application and failed selftest remain blocked. `GUARD_RESTORED_COOLDOWN` identifies this recovery delay.
 
 [Autostart V2 and upgrades](docs/AUTOSTART_V2.md) · [Validation and limits](docs/VALIDATION.md) · [QNX emulator](docs/NBT_EMULATOR_RESULTS.md) · [Build and tests](docs/DEVELOPMENT.md)
 

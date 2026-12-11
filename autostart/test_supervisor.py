@@ -23,6 +23,7 @@ class SupervisorTests(unittest.TestCase):
         self.scripts={};self.processes=[]
         for name in ('remote_install.sh','remote_update.sh','remote_disable.sh','boot.sh'):
             text=(HERE/name).read_text().replace('/var/opt/hmi/data/rw',str(self.rw)).replace('/fs/ram3',str(self.ram))
+            text=text.replace('PATH=/bin:', 'PATH='+str(self.root/'bin')+':/bin:')
             text=text.replace('sleep 3','sleep 0.01').replace('sleep 10','sleep 0.02').replace('sleep 1','sleep 0.01')
             script=self.root/name;script.write_text(text);self.scripts[name]=script
         self.supervisor=self.root/'supervisor'
@@ -45,7 +46,7 @@ case "$1" in
 --apply-enabled-identity)
  cmp -s "$T/generation" "$3" || exit 2
  test -f "$P/enabled" || exit 2
- if test -f "$T/fail-apply"; then exit 3; fi
+ if test -f "$T/fail-apply"; then echo ROLLBACK_CONFIRMED_BY_GUARD; exit 3; fi
  mkdir "$LOCK" || exit 2
  cp "$3" "$T/active-generation"
  echo PATCH_ACTIVE_UNTIL_MANUAL_ROLLBACK
@@ -54,6 +55,18 @@ case "$1" in
  while test -f "$P/enabled" && test ! -f "$T/stop" && cmp -s "$T/generation" "$T/active-generation"; do sleep 0.01; done
  rm -f "$T/stop"
  if test -f "$T/fail-restore"; then exit 3; fi
+ if test -f "$T/guard-restore"; then
+  rm "$T/guard-restore"
+  (
+   touch "$T/guard-pending"
+   while test -f "$T/hold-guard"; do sleep 0.01; done
+   rm "$LOCK/ready"
+   rmdir "$LOCK"
+   echo ROLLBACK_CONFIRMED_BY_GUARD
+   rm "$T/guard-pending"
+  ) &
+  exit 137
+ fi
  rm "$LOCK/ready"
  rmdir "$LOCK"
  echo ALL_ORIGINAL_BYTES_RESTORED;;
@@ -162,6 +175,49 @@ esac
         self.wait(lambda:self.active(2));self.assertIsNone(p.poll())
     def test_clean_stop_reapplies_same_generation(self):
         self.ready();self.begin();self.wait(lambda:self.active());(self.root/'stop').touch();self.wait(lambda:self.active(2))
+    def guardian_failure(self,hold=False):
+        self.ready();(self.root/'guard-restore').touch()
+        if hold:(self.root/'hold-guard').touch()
+        self.begin();self.wait(lambda:self.active());(self.root/'stop').touch()
+    def test_delayed_guardian_restore_retries_same_generation(self):
+        self.guardian_failure(hold=True)
+        self.wait(lambda:(self.root/'guard-pending').exists())
+        time.sleep(.15);self.assertEqual(self.calls().count('--apply-enabled-identity'),1)
+        (self.root/'hold-guard').unlink();self.wait(lambda:self.active(2))
+        log=(self.r/'boot.log').read_text()
+        self.assertIn('PATCH_SESSION_EXIT result=137',log)
+        self.assertIn('GUARD_RESTORED_COOLDOWN',log)
+        self.assertEqual(self.calls().count('--selftest'),2)
+    def test_guardian_confirmation_does_not_override_bad_original_bytes(self):
+        self.guardian_failure(hold=True);self.wait(lambda:(self.root/'guard-pending').exists())
+        (self.root/'fail-check').touch();(self.root/'hold-guard').unlink()
+        self.wait(lambda:not self.lock.exists());time.sleep(.15)
+        self.assertEqual(self.calls().count('--apply-enabled-identity'),1)
+        (self.root/'fail-check').unlink();self.wait(lambda:self.active(2))
+    def test_live_old_helper_blocks_guardian_recovery(self):
+        (self.root/'fake-processes').write_text('123 '+str(self.p/'ram_patch')+' --apply-enabled-identity\n')
+        self.guardian_failure();self.wait(lambda:not self.lock.exists())
+        time.sleep(.2);self.assertEqual(self.calls().count('--apply-enabled-identity'),1)
+        (self.root/'fake-processes').write_text('');self.wait(lambda:self.active(2))
+    def test_mismatched_recovery_identity_refused(self):
+        self.guardian_failure(hold=True);self.wait(lambda:(self.root/'guard-pending').exists())
+        (self.r/'recovery.identity').write_text('another launch\n')
+        (self.root/'hold-guard').unlink();self.wait(lambda:not self.lock.exists())
+        time.sleep(.2);self.assertEqual(self.calls().count('--apply-enabled-identity'),1)
+    def test_disable_during_guardian_cooldown_never_reapplies(self):
+        self.guardian_failure()
+        self.wait(lambda:(self.r/'state').read_text().strip()=='GUARD_RESTORED_COOLDOWN')
+        (self.p/'enabled').unlink();time.sleep(.2)
+        self.assertEqual(self.calls().count('--apply-enabled-identity'),1)
+    def test_stale_guard_log_cannot_recover_failed_selftest(self):
+        self.ready();self.r.mkdir()
+        (self.r/'patch.log').write_text('PATCH_ACTIVE_UNTIL_MANUAL_ROLLBACK\nROLLBACK_CONFIRMED_BY_GUARD\n')
+        (self.r/'recovery.identity').write_bytes((self.root/'generation').read_bytes())
+        (self.root/'fail-selftest').touch();p=self.begin();self.assertNotEqual(p.wait(timeout=3),0)
+        self.assertFalse((self.r/'recovery.identity').exists())
+        self.begin();time.sleep(.15)
+        self.assertEqual(self.calls().count('--selftest'),1)
+        self.assertNotIn('--apply-enabled-identity',self.calls())
     def test_failed_apply_not_retried_same_generation(self):
         self.ready();(self.root/'fail-apply').touch();self.begin()
         self.wait(lambda:self.calls().count('--apply-enabled-identity')==1);time.sleep(.15)
@@ -210,6 +266,7 @@ esac
         r=self.run_script('remote_update.sh',stage);self.assertEqual(r.returncode,0,r.stdout+r.stderr)
         self.assertEqual(p.wait(timeout=2),0);self.assertFalse(self.lock.exists())
         self.assertFalse((self.r/'patch.log').exists());self.assertFalse((self.r/'blocked.identity').exists())
+        self.assertFalse((self.r/'recovery.identity').exists())
     def test_update_failure_after_first_publication_restores_disabled_old(self):
         self.ready();(self.p/'private-coding-backup').write_text('keep');stage=self.update_stage()
         s=self.scripts['remote_update.sh'];s.write_text(s.read_text().replace('mv "$B" "$D"','false'))
