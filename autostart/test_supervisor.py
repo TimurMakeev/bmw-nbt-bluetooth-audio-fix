@@ -24,7 +24,7 @@ class SupervisorTests(unittest.TestCase):
         for name in ('remote_install.sh','remote_update.sh','remote_disable.sh','boot.sh'):
             text=(HERE/name).read_text().replace('/var/opt/hmi/data/rw',str(self.rw)).replace('/fs/ram3',str(self.ram))
             text=text.replace('PATH=/bin:', 'PATH='+str(self.root/'bin')+':/bin:')
-            text=text.replace('sleep 3','sleep 0.01').replace('sleep 10','sleep 0.02').replace('sleep 1','sleep 0.01')
+            text=text.replace('sleep 3','sleep 0.03').replace('sleep 10','sleep 0.02').replace('sleep 1','sleep 0.01')
             script=self.root/name;script.write_text(text);self.scripts[name]=script
         self.supervisor=self.root/'supervisor'
         subprocess.run(['cc','-Wall','-Wextra','-Werror','-O1',

@@ -55,11 +55,9 @@ while test -f "$P/enabled"; do
         stable=0
         if guard_restored; then
             state GUARD_RESTORED_COOLDOWN
-            # Bound retry frequency, while allowing disable to stop us promptly.
-            n=0
-            while test "$n" -lt 10 && test -f "$P/enabled"; do
-                sleep 3; n=$((n+1))
-            done
+            # Short settling delay; four stable ORIGINAL-context samples below
+            # still gate every retry. Never trade those checks for faster audio.
+            sleep 3
             test -f "$P/enabled" || break
             # Repeat the original-byte/identity and process checks after waiting.
             if guard_restored &&
@@ -116,7 +114,7 @@ while test -f "$P/enabled"; do
     fi
     stable=0
     test -f "$P/enabled" || break
-    sleep 10
+    sleep 3
 done
 state DISABLED
 exit 0

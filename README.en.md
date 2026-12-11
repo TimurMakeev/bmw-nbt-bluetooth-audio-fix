@@ -146,7 +146,7 @@ The program checks two modules from your NBT and verifies the running code befor
 
 V2 logs in `/fs/ram3/nbt-bt-autostart/` disappear on a full restart. Use `logs` to save them before restarting. For `PACKAGE_REFUSED` or `FIRMWARE_REFUSED`, check for changes to installed files or firmware. A firmware update requires a new compatibility check.
 
-After an abnormal exit of an active patch, the supervisor can retry the same media generation only when the current session's guardian confirms rollback, the old helper processes and lock are gone, and the original instructions are readable again. It waits 30 seconds, repeats these checks, then runs the usual stability checks and native selftest. Unfinished rollback, failed application and failed selftest remain blocked. `GUARD_RESTORED_COOLDOWN` identifies this recovery delay.
+After an abnormal exit of an active patch, the supervisor can retry the same media generation only when the current session's guardian confirms rollback, the old helper processes and lock are gone, and the original instructions are readable again. It waits 3 seconds, repeats these checks, then runs the usual stability checks and native selftest. Unfinished rollback, failed application and failed selftest remain blocked. `GUARD_RESTORED_COOLDOWN` identifies this recovery delay.
 
 [Autostart V2 and upgrades](docs/AUTOSTART_V2.md) · [Validation and limits](docs/VALIDATION.md) · [QNX emulator](docs/NBT_EMULATOR_RESULTS.md) · [Build and tests](docs/DEVELOPMENT.md)
 
