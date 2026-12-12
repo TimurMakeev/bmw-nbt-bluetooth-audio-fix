@@ -10,8 +10,10 @@ from datetime import datetime
 from pathlib import Path
 
 import enet
+from prepare import MissingPlayStateMonitor, Unsupported, audio_plan, timer_plan, unpack
 import run
 from patch_state import inspect_patch
+from ssh_transport import SessionLost
 import ssh_setup
 import verify_bundle
 from autostart import manage
@@ -222,42 +224,83 @@ def advanced(settings):
 ERRORS = (OSError, ValueError, RuntimeError, subprocess.SubprocessError)
 
 
+def compatibility_reason(session):
+    # Session.pull verifies the checksum and keeps the local copies in this temporary folder.
+    with tempfile.TemporaryDirectory(prefix='nbt-compat-') as tmp:
+        with run.operation_session(Path(tmp), session.settings, connected=session) as reader:
+            for module in ('libNmeAvrcp.so', 'NBTMediaMainApp'):
+                data = reader.pull(module)
+                try:
+                    if module == 'libNmeAvrcp.so':
+                        audio_plan(data)
+                    else:
+                        timer_plan(unpack(data))
+                except MissingPlayStateMonitor:
+                    return ('Аудиомодуль распознан. В NBTMediaMainApp отсутствует PlayStateMonitor. '
+                            'Этот пакет не поддерживает автозагрузку одного аудиопатча.')
+                except Unsupported as exc:
+                    return f'Версия {module} не поддерживается этим пакетом. {exc}'
+    return ('Оба модуля распознаны. Для автозагрузки этот пакет требует сохранённый '
+            'успешный тест полного патча. Такого подтверждения установщик не нашёл.')
+
+
+def report_failure(action, reason):
+    print(f'\nОтчёт для поддержки\nBMW NBT Bluetooth Audio Fix\nДействие: {action}\nПричина: {reason}\n')
+
+
 def vehicle_menu(session):
     while True:
-        message, actions = inspect_patch(session)
+        try:
+            message, actions = inspect_patch(session)
+        except SessionLost:
+            print('Связь прервалась при чтении статуса. Переподключаюсь к выбранной NBT.')
+            session.reconnect()
+            message, actions = inspect_patch(session)
         print('\n'+session.vehicle.label()+' · NBT '+session.identity['host'])
         print(message)
-        for i, (title, _) in enumerate(actions, 1):
-            print(f'  {i}. {title}')
-        print('  S. Подробный статус   R. Переподключиться после перезапуска')
-        print('  B. Выбрать автомобиль   0. Выйти')
-        choice = input('Действие (Enter — обновить статус): ').strip().lower()
-        if choice in ('0', 'b'):
+        commands = dict(actions)
+        print('  1. Поставить патч' + ('' if 'Поставить' in commands else ' (недоступно)'))
+        print('  2. Откатить патч' + ('' if 'Откатить' in commands else ' (недоступно)'))
+        choice = input('Действие (0 — выход): ').strip()
+        if choice == '0':
             return choice
-        if choice == 'r' or not session.transport.is_authenticated():
-            print('Проверяю подключение заново. Предыдущее действие не повторяется.')
+        if not session.transport.is_authenticated():
             session.reconnect()
-            continue
-        if choice == 's':
-            manage.main(['status'], settings=session.settings, connected=session)
             continue
         if not choice:
             continue
-        if choice not in {str(i) for i in range(1, len(actions)+1)}:
-            print('Выберите действие из списка.')
+        if choice not in ('1', '2'):
+            print('Выберите 1 или 2.')
             continue
-        title, command = actions[int(choice)-1]
-        print('Автомобиль должен стоять. Выберите Bluetooth и включите музыку.')
-        if not confirm(title+'?'):
+        title = 'Поставить' if choice == '1' else 'Откатить'
+        command = commands.get(title)
+        if command is None:
+            report_failure(title, message)
             continue
-        if (title, command) not in inspect_patch(session)[1]:
-            print('Состояние изменилось. Проверьте его снова.')
+        if command != 'check compatibility' and not confirm(title+' патч на стоящем автомобиле?'):
             continue
-        manage.audit_bundle()
-        if command.startswith('autostart '):
-            manage.main(command.split()[1:], settings=session.settings, connected=session)
-        else:
-            run.main(['--rollback'] if command == 'rollback' else [], settings=session.settings, connected=session)
+        try:
+            try:
+                current, available = inspect_patch(session)
+            except SessionLost:
+                print('Связь прервалась до запуска действия. После переподключения выберите действие снова.')
+                session.reconnect()
+                continue
+            if (title, command) not in available:
+                report_failure(title, 'Состояние изменилось. '+current)
+                continue
+            manage.audit_bundle()
+            if command == 'check compatibility':
+                print('Проверяю совместимость…', flush=True)
+                report_failure(title, compatibility_reason(session))
+            elif command.startswith('autostart '):
+                manage.main(command.split()[1:], settings=session.settings, connected=session)
+            elif command == 'rollback':
+                run.main(['--rollback'], settings=session.settings, connected=session)
+        except ERRORS as exc:
+            report_failure(title, str(exc))
+            return
+
 
 
 def menu(settings):
@@ -281,11 +324,9 @@ def menu(settings):
                     continue
             else:
                 print('Автомобили не найдены. Проверьте ENET и питание NBT.')
-            choice = input('Enter — повторить поиск · A — расширенное меню · 0 — выход: ').strip().lower()
+            choice = input('Enter — повторить поиск · 0 — выход: ').strip().lower()
             if choice == '0':
                 return
-            if choice == 'a':
-                return advanced(settings)
         except ERRORS as exc:
             print('Ошибка: '+str(exc))
             if input('Enter — новый поиск · 0 — выход: ').strip() == '0':

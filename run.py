@@ -107,10 +107,18 @@ def trace_capture(session, folder, phase):
     print(('БАЗОВЫЙ ПРОГОН' if phase=='baseline' else 'ЗАПИСЬ С ПАТЧЕМ')+
           ': запусти голосовое длиннее 30 секунд. Запись — 60 секунд.', flush=True)
     try:
-        r = session.call(command, timeout=70, check=False)
-        logpath.write_bytes(r.stdout+r.stderr)
-        if r.returncode:
-            raise RuntimeError('Сбор статусов завершился с ошибкой: '+str(logpath))
+        for attempt in range(3):
+            r = session.call(command, timeout=70, check=False)
+            logpath.write_bytes(r.stdout+r.stderr)
+            if not r.returncode:
+                return
+            # The Bluetooth control node can disappear briefly when the source changes.
+            if (r.returncode != 1 or r.stdout or
+                    r.stderr.strip() != b'open avrcp control: No such file or directory'):
+                raise RuntimeError('Сбор статусов завершился с ошибкой: '+str(logpath))
+            if attempt < 2:
+                time.sleep(2)
+        raise RuntimeError('Канал диагностики Bluetooth недоступен. Подробности: '+str(logpath))
     except subprocess.TimeoutExpired as e:
         logpath.write_bytes((e.stdout or b'')+(e.stderr or b''))
         raise
@@ -178,7 +186,7 @@ def record_sound_result(folder):
     passed = confirm('Голосовое слышно до конца, музыка играет и экран реагирует?')
     (folder/'observation.txt').write_text('1\n' if passed else '0\n', encoding='utf-8', newline='\n')
     if not passed:
-        print('Тест звука не пройден. Патч остаётся активным. Выберите «Откатить ручной патч и проверить память».')
+        print('Тест звука не пройден. Патч остаётся активным. Выберите «Откатить».')
 
 
 def plan_test(files, folder, mode, check_only):
@@ -203,6 +211,48 @@ def plan_test(files, folder, mode, check_only):
     if mode in ('audio', 'both'):
         records.append(audio_plan(files['libNmeAvrcp.so']))
     return records
+
+
+def audio_check_failure(slog_path):
+    message = 'Проверка не нашла подтверждённого совпадения для libNmeAvrcp.so.'
+    # Other AVRCP components also report Bluetooth activity after io-nme unloads the DSO.
+    if slog_path.is_file():
+        for line in reversed(slog_path.read_bytes().splitlines()):
+            if not re.search(rb'\bio-nme\b.*\bNmeAvrcp\b', line, re.I):
+                continue
+            if re.search(rb'\bNmeClassDLL\s+Unload\(NmeAvrcp\)', line, re.I):
+                message += (' Последняя запись io-nme о NmeAvrcp в системном журнале сообщает '
+                            'о выгрузке модуля. Bluetooth мог оставаться подключённым.')
+            break
+    return message + ' Патч не применён. Подробности в live-check.log и slog-preflight.txt.'
+
+
+def check_live_plan(session, folder, interactive):
+    command = shlex.quote(session.remote+'/ram_patch')+' --check '+shlex.quote(session.remote+'/plan.txt')
+    missing_audio = [
+        b'libNmeAvrcp.so: expected one live mapping, found 0',
+        b'PREFLIGHT_FAILED_NO_CHANGES',
+    ]
+    for attempt in range(2):
+        result = session.call(command, check=False)
+        log = result.stdout + result.stderr
+        path = folder/'live-check.log'
+        path.write_bytes(log)
+        if result.returncode == 0 and b'CHECK_OK_NO_CHANGES' in result.stdout.splitlines():
+            return True
+        if result.returncode != 2 or result.stderr.splitlines() != missing_audio:
+            raise RuntimeError(f'Проверка памяти не пройдена. Подробности: {path}')
+        if attempt == 0 and interactive:
+            (folder/'live-check-first.log').write_bytes(log)
+            print('Проверка не подтвердила наличие libNmeAvrcp.so в памяти. '
+                  'Если музыка уже слышна через BMW, оставьте её играть. '
+                  'Иначе выберите Bluetooth-аудио на NBT и включите музыку.', flush=True)
+            if not confirm('Музыка слышна через BMW? Повторить проверку памяти'):
+                print('Тест остановлен до применения патча.')
+                return False
+            continue
+        session.log('slog-preflight.txt', 'sloginfo')
+        raise RuntimeError(audio_check_failure(folder/'slog-preflight.txt'))
 
 
 def main(argv=None, settings=None, connected=None):
@@ -250,10 +300,8 @@ def main(argv=None, settings=None, connected=None):
             (folder/'selftest.log').write_bytes(r.stdout+r.stderr)
             if r.returncode or b'SELFTEST_OK' not in r.stdout:
                 raise RuntimeError('Самопроверка не пройдена; медиапроцессы не изменялись')
-            r=s.call(shlex.quote(s.remote+'/ram_patch')+' --check '+shlex.quote(s.remote+'/plan.txt'),check=False)
-            (folder/'live-check.log').write_bytes(r.stdout+r.stderr)
-            if r.returncode or b'CHECK_OK_NO_CHANGES' not in r.stdout:
-                raise RuntimeError('Код в памяти не совпал; медиапроцессы не изменялись')
+            if not check_live_plan(s, folder, interactive=not a.check_only):
+                return
             if a.check_only:
                 print('Проверки пройдены, изменения медиапроцессов не применялись.');return
             if a.capture_iphone:
@@ -272,9 +320,17 @@ def main(argv=None, settings=None, connected=None):
             input('Верни голосовое в начало и поставь на паузу. Enter — включить патч. ')
             start_patch(s,folder)
             input('Переключи радио → Bluetooth и подготовь то же голосовое. Enter — начать запись с патчем. ')
-            trace_capture(s,folder,'patched')
-            patch_log(s,folder,s.remote)
-            s.log('slog-after.txt','sloginfo');s.log('processes-after.txt','pidin arguments')
+            try:
+                trace_capture(s,folder,'patched')
+                patch_log(s,folder,s.remote)
+                s.log('slog-after.txt','sloginfo');s.log('processes-after.txt','pidin arguments')
+            except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+                print('Запуск патча подтверждён. Последующая диагностика не завершена. '
+                      'Результат проверки звука неизвестен.', flush=True)
+                reason = str(exc)
+                (folder/'diagnostics-after.txt').write_text(reason+'\n', encoding='utf-8')
+                print(reason, flush=True)
+                return
             print('Запись завершена. ПАТЧ ОСТАЁТСЯ АКТИВНЫМ. Для отмены запусти python nbt.py rollback.',flush=True)
             record_sound_result(folder)
         finally:
