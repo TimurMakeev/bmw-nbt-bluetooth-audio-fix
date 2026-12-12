@@ -53,7 +53,7 @@ The menu is in Russian. **Selecting the car does not apply the patch.** Press `0
 
 No BMW coding is needed for the first test. Have a voice message **longer than 30 seconds** ready.
 
-1. Choose **«Применить RAM-патч и проверить звук»** (apply the temporary patch and test audio) and confirm. If the app cannot find `PlayStateMonitor` but recognizes the audio module, it offers an audio-only test. Enter `1` to continue or `0` to cancel. This mode leaves the playback timer unchanged and does not support autostart.
+1. In the advanced menu, choose **«Запустить тест голосового с RAM-патчем»** (apply the temporary patch and test audio) and confirm. If the app cannot find `PlayStateMonitor` but recognizes the audio module, it offers an audio-only test. Enter `1` to continue or `0` to cancel. This mode leaves the playback timer unchanged and does not support autostart.
 2. **Before the patch**, press Enter when prompted, play the message and wait for the first 60-second check to finish.
 3. Rewind the message and pause it. Press Enter when prompted to apply the patch. Wait for **«ПАТЧ АКТИВЕН БЕЗ ОГРАНИЧЕНИЯ ВРЕМЕНИ»** (patch active with no time limit).
 4. **After the patch**, switch iDrive to radio and back to Bluetooth. When prompted, press Enter and play the same message again. Wait for the second check to finish.
@@ -67,7 +67,7 @@ If audio still fails or the screen becomes less responsive, [roll back the manua
 
 Use this optional step only after a successful sound test if you want NBT to apply the patch after a restart.
 
-1. Choose **«Откатить ручной патч и проверить память»** (roll back the manual patch and verify memory). Wait for **«ОТКАТ ПОДТВЕРЖДЁН»** (rollback verified). This preserves the test results and makes the install option available.
+1. Choose **«Откатить патч»** (roll back the manual patch and verify memory). Wait for **«ОТКАТ ПОДТВЕРЖДЁН»** (rollback verified). This preserves the test results and makes the install option available.
 2. Check that all three settings below are permanently enabled under **HU_NBT → 3000 HMI**. This is a separate BMW configuration step called FDL coding. **The program does not change these settings.** If you are unfamiliar with BMW coding, show this list to a specialist and keep a record of the original values.
 
    | Setting | Value |
@@ -76,11 +76,11 @@ Use this optional step only after a successful sound test if you want NBT to app
    | `REMOTE_HMI` | `aktiv` |
    | `A4A_REMOTE_APPS` | `aktiv` |
 
-3. Use the same program folder and the same car. Choose **«Установить автозапуск после успешного теста звука»** (install autostart after a successful audio test) and confirm. Wait for **«УСТАНОВЛЕНО»** (installed).
+3. Use the same program folder and the same car. Choose **«Поставить патч»** (install autostart after a successful audio test) and confirm. Wait for **«УСТАНОВЛЕНО»** (installed).
 4. The program does not restart NBT. After the next normal restart, select Bluetooth, play music and wait a few seconds. Try the voice message without manually starting the patch.
-5. Reopen the program or press `R` in the vehicle menu to reconnect. Look for **«Автозапуск включён. Обе части RAM-патча активны.»** (autostart enabled, both parts active). If activity is still unconfirmed, press Enter a little later. Press `S` for details.
+5. Reopen the program to reconnect. Look for **«Автозапуск включён. Обе части RAM-патча активны.»** (autostart enabled, both parts active). If activity is still unconfirmed, press Enter a little later. Details are available in the advanced menu.
 
-You can leave the laptop and cable at home for future starts. To re-enable a disabled installation, choose **«Включить патч через обновление V2 с резервной копией»** (update to V2 with a backup).
+You can leave the laptop and cable at home for future starts. To re-enable a disabled installation, choose **«Поставить патч»** (update to V2 with a backup).
 
 ## Undo the patch
 
@@ -88,14 +88,14 @@ You can leave the laptop and cable at home for future starts. To re-enable a dis
 
 | Current state | Menu action | Confirmation |
 | --- | --- | --- |
-| Manual patch or saved manual session | **Откатить ручной патч и проверить память** | `ОТКАТ ПОДТВЕРЖДЁН` |
-| Autostart enabled | **Отключить автозапуск и откатить патч** | `DISABLED_AND_ORIGINAL_MEMORY_VERIFIED` |
+| Manual patch or saved manual session | **Откатить патч** | `ОТКАТ ПОДТВЕРЖДЁН` |
+| Autostart enabled | **Откатить патч** | `DISABLED_AND_ORIGINAL_MEMORY_VERIFIED` |
 | Installed but already disabled | No further action if rollback was verified | Do not select re-enable |
 
 After confirmation, switch from radio back to Bluetooth. Disabling autostart restores normal operation and prevents future application. Inactive files remain on NBT. The three FDL settings stay unchanged.
 
 > [!WARNING]
-> Closing the window, deleting the program from the laptop or removing the cable does not undo the patch. If the connection drops or you see `DISABLED_BUT_MEMORY_CHECK_FAILED`, memory restoration is unconfirmed. Reconnect, press `S` and keep the log. Do not start another test or manually remove locks.
+> Closing the window, deleting the program from the laptop or removing the cable does not undo the patch. If the connection drops or you see `DISABLED_BUT_MEMORY_CHECK_FAILED`, memory restoration is unconfirmed. Reconnect, open status in the advanced menu and keep the log. Do not start another test or manually remove locks.
 
 ## Troubleshooting
 
@@ -106,7 +106,7 @@ After confirmation, switch from radio back to Bluetooth. Disabling autostart res
 | Missing media module or `WAITING_FOR_MEDIA` | Select Bluetooth audio, play music and press Enter to refresh status. |
 | No autostart install option | Check that you are in the original folder, confirmed a successful sound test with `1` and completed manual rollback. |
 | Compatibility or integrity check failed | Stop. Keep all checks enabled. If the download is damaged, extract a fresh copy separately and retain the original folder for rollback. |
-| Patch did not start after a restart | Press `S` and check the three FDL settings. Vehicle coding may reset them. |
+| Patch did not start after a restart | Open status in the advanced menu and check the three FDL settings. Vehicle coding may reset them. |
 
 Keep `.local` private. It contains files from the car and connection details. Remove VINs, IP addresses and personal information before sharing log excerpts.
 

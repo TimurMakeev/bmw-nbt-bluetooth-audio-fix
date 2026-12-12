@@ -163,6 +163,11 @@ class Diagnostic:
             if kind == 0x12:
                 self.sock.settimeout(remaining(deadline))
                 self.sock.sendall(HEADER.pack(2, 0x13)+b'\x00\xf4')
+            elif kind == 0x40:
+                details = (f' Ожидаемый адрес: 0x{body[0]:02X}, полученный: 0x{body[1]:02X}.'
+                           if len(body) == 2 else '')
+                raise RuntimeError('Шлюз ENET отклонил логический адрес диагностического тестера '
+                                   '(HSFZ 0x0040).'+details)
             elif kind >= 0x40:
                 raise RuntimeError(f'Шлюз отклонил запрос HSFZ (0x{kind:04X}).')
             elif kind == 1 and body.startswith(b'\x63\xf4'):

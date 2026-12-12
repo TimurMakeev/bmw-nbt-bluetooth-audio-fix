@@ -50,27 +50,26 @@ def inspect_patch(session):
             active = log.returncode == 0 and active_log(log.stdout)
         message = 'Обе части RAM-патча активны.' if active else 'Активность RAM-патча не подтверждена.'
         startup = 'Автозапуск включён.' if MANIFEST in files else 'Разрешение есть, manifest отсутствует.'
-        return startup+' '+message, [('Отключить автозапуск и откатить патч', 'autostart disable')]
+        return startup+' '+message, [('Откатить', 'autostart disable')]
     if manual.is_file():
         recovery = json.loads(manual.read_text(encoding='utf-8'))
         remote = recovery.get('remote', '')
         if recovery.get('identity') == session.identity and re.fullmatch(r'/fs/ram3/nbt-ram-test-[a-zA-Z0-9_-]+', remote):
             running = locked and remote+'/ram_patch --start' in processes
             title = 'Найден процесс ручного RAM-патча.' if running else 'Остался план ручного сеанса. Откат не подтверждён.'
-            return title, [('Откатить ручной патч и проверить память', 'rollback')]
+            return title, [('Откатить', 'rollback')]
     if locked or '/ram_patch --' in processes:
         return 'Есть блокировка или процесс патча. Состояние отката неизвестно.', []
     if owned:
         if MANIFEST in files or MANIFEST+'.disabled' not in files or D not in files:
             return 'Состояние установки неоднозначно. Проверьте подробный статус.', []
-        return 'Пакет установлен, автозапуск отключён.', [('Включить патч через обновление V2 с резервной копией', 'autostart update')]
+        return 'Пакет установлен, автозапуск отключён.', [('Поставить', 'autostart update')]
     if manual.is_file():
         return 'Есть незавершённый ручной сеанс другого устройства. Сохраните его план отката.', []
-    actions = [('Применить RAM-патч и проверить звук', 'test')]
     observation = latest_observation(DATA)
     if sound_confirmed(observation) and full_plan(observation.parent):
-        actions.append(('Установить автозапуск после успешного теста звука', 'autostart install'))
-    return 'Пакет и работающий патч не обнаружены.', actions
+        return 'Доступна установка с автозагрузкой.', [('Поставить', 'autostart install')]
+    return 'Патч не установлен.', [('Поставить', 'check compatibility')]
 
 
 def full_plan(folder):

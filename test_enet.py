@@ -118,6 +118,19 @@ class Gateway:
             raise self.error
 
 
+class DiagnosticErrorTests(unittest.TestCase):
+    def test_incorrect_tester_address(self):
+        for body in (b'\x12\x34', b'', b'\x12', b'\x12\x34\x56'):
+            with self.subTest(body=body):
+                sock = MagicMock()
+                sock.recv.side_effect = [enet.HEADER.pack(len(body), 0x40), body]
+                with self.assertRaisesRegex(RuntimeError, 'адрес диагностического тестера') as exc:
+                    enet.Diagnostic(sock).request(b'\x22\xf1\x01')
+                self.assertIn('0x0040', str(exc.exception))
+                self.assertEqual('0x12, полученный: 0x34' in str(exc.exception), len(body) == 2)
+                sock.sendall.assert_called_once()
+
+
 class PortableBundleTests(unittest.TestCase):
     def test_shipped_records_work_from_an_empty_profile_without_network(self):
         with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, {'HOME': home, 'USERPROFILE': home}), \
@@ -216,7 +229,7 @@ class NetworkTests(unittest.TestCase):
             nbt.menu(host.Settings())
         self.assertEqual(self.server.server.auth_count, 1)
         self.assertIn('Обе части RAM-патча активны', self.output.getvalue())
-        self.assertIn('Отключить автозапуск и откатить патч', self.output.getvalue())
+        self.assertIn('2. Откатить патч', self.output.getvalue())
         self.assertNotIn('Применить RAM-патч и проверить звук', self.output.getvalue())
         self.prompt.assert_not_called()
         disable.assert_not_called()
@@ -482,15 +495,15 @@ class DiscoveryAndMenuTests(unittest.TestCase):
 
     def test_enter_selects_and_reuses_one_verified_session_for_action(self):
         with patch('enet.scan', return_value=[CAR]), patch('nbt.run.Session') as factory, \
-                patch('nbt.manage.audit_bundle'), patch('nbt.run.main') as action, \
-                patch('builtins.input', side_effect=['', '1', '1', '0']):
+                patch('nbt.manage.audit_bundle'), patch('nbt.manage.main') as action, \
+                patch('builtins.input', side_effect=['', '2', '1', '0']):
             session = factory.return_value.__enter__.return_value
             session.vehicle = CAR
             session.identity = {'host': HEAD}
-            session.call.return_value.stdout = b'PROCESSES\n1 init\n'
+            session.call.return_value.stdout = f'FOUND {state.P}/enabled\nOWNED\n'.encode() + b'PROCESSES\n1 init\n'
             nbt.menu(host.Settings())
             session.connect.assert_called_once_with(first_use=True, vehicle=CAR)
-            action.assert_called_once_with([], settings=session.settings, connected=session)
+            action.assert_called_once_with(['disable'], settings=session.settings, connected=session)
 
     def test_invalid_confirmation_reprompts_before_accepting_a_digit(self):
         for choice, accepted in [('0', False), ('1', True)]:
@@ -502,12 +515,41 @@ class DiscoveryAndMenuTests(unittest.TestCase):
 
     def test_declined_menu_action_returns_to_menu_without_writes(self):
         session = MagicMock(vehicle=CAR, identity={'host': HEAD})
-        session.call.return_value.stdout = b'PROCESSES\n1 init\n'
-        with patch('builtins.input', side_effect=['1', '', 'да', '0', '0']), \
+        session.call.return_value.stdout = f'FOUND {state.P}/enabled\nOWNED\n'.encode() + b'PROCESSES\n1 init\n'
+        with patch('builtins.input', side_effect=['2', '', 'да', '0', '0']), \
                 patch('nbt.run.main') as run_action, patch('nbt.manage.main') as autostart:
             self.assertEqual(nbt.vehicle_menu(session), '0')
             run_action.assert_not_called()
             autostart.assert_not_called()
+
+    def test_clean_car_reports_technical_reason_without_playback_prompt(self):
+        from fixtures import audio_image, timer_image
+        session = MagicMock(vehicle=CAR, identity={'host': HEAD})
+        session.call.return_value.stdout = b'PROCESSES\n1 init\n'
+        session.pull.side_effect = [audio_image(), timer_image().replace(b'PlayStateMonitor', b'XlayStateMonitor')]
+        with patch('builtins.input', side_effect=['1', '0']) as ask, patch('nbt.manage.audit_bundle'), \
+                patch('nbt.manage.main') as install, patch('nbt.run.main') as run_test, \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            nbt.vehicle_menu(session)
+        self.assertEqual(ask.call_count, 2)
+        for label in ('1. Поставить патч', '2. Откатить патч (недоступно)',
+                      'Отчёт для поддержки', 'отсутствует PlayStateMonitor'):
+            self.assertIn(label, out.getvalue())
+        install.assert_not_called()
+        run_test.assert_not_called()
+
+    def test_disconnect_while_reading_status_discards_pending_action(self):
+        state = ('Автозапуск включён.', [('Откатить', 'autostart disable')])
+        for replies, answers in [
+                ([ssh_transport.SessionLost(), state], ['0']),
+                ([state, ssh_transport.SessionLost(), state], ['2', '1', '0'])]:
+            with self.subTest(answers=answers):
+                session = MagicMock(vehicle=CAR, identity={'host': HEAD})
+                with patch('nbt.inspect_patch', side_effect=replies), \
+                        patch('builtins.input', side_effect=answers), patch('nbt.manage.main') as action:
+                    self.assertEqual(nbt.vehicle_menu(session), '0')
+                session.reconnect.assert_called_once_with()
+                action.assert_not_called()
 
     def test_sound_result_controls_install_option_even_after_earlier_success(self):
         session = MagicMock(identity={'host': HEAD})
@@ -527,10 +569,10 @@ class DiscoveryAndMenuTests(unittest.TestCase):
 
     def test_no_write_on_cancel_or_state_change(self):
         session = MagicMock(vehicle=CAR, identity={'host': HEAD})
-        clean = b'PROCESSES\n1 init\n'
-        busy = ('FOUND '+state.LOCK+'\n').encode()+clean
+        clean = f'FOUND {state.P}/enabled\nOWNED\nPROCESSES\n1 init\n'.encode()
+        busy = ('FOUND '+state.LOCK+'/stop\n').encode()+clean
         session.call.side_effect = [MagicMock(stdout=val) for val in (clean, clean, busy, busy)]
-        with patch('builtins.input', side_effect=['1', '0', '1', '1', '0']), patch('nbt.run.main') as action:
+        with patch('builtins.input', side_effect=['2', '0', '2', '1', '0']), patch('nbt.manage.main') as action:
             nbt.vehicle_menu(session)
             action.assert_not_called()
 

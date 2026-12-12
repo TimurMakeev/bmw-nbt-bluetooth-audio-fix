@@ -19,6 +19,10 @@ import private_access
 from host import DATA, Settings, confirm, connection_socket, write_text
 
 
+class SessionLost(RuntimeError):
+    """The SSH channel cannot confirm the command outcome."""
+
+
 def fingerprint(key):
     return 'SHA256:'+base64.b64encode(hashlib.sha256(key.asbytes()).digest()).decode('ascii').rstrip('=')
 
@@ -170,13 +174,13 @@ class Connection:
 
     def call(self, cmd, data=None, timeout=30, check=True):
         if self.transport is None or not self.transport.is_authenticated():
-            raise RuntimeError('Нет открытого SSH-подключения')
+            raise SessionLost('Нет открытого SSH-подключения')
         import paramiko
         deadline = time.monotonic()+timeout
         try:
             channel = self.transport.open_session(timeout=timeout)
         except (paramiko.SSHException, EOFError, OSError):
-            raise RuntimeError('Связь SSH потеряна. Подключитесь снова и проверьте состояние патча.') from None
+            raise SessionLost('Связь SSH потеряна. Подключитесь снова и проверьте состояние патча.') from None
         # Paramiko's exec request waits on an Event without a timeout. Closing
         # the channel also bounds a server that never acknowledges that request.
         def close_channel():
@@ -221,17 +225,17 @@ class Connection:
                     if code == -1:
                         if time.monotonic() >= deadline:
                             raise subprocess.TimeoutExpired(cmd, timeout, output=bytes(stdout), stderr=bytes(stderr))
-                        raise RuntimeError('SSH закрылся без подтверждённого кода завершения команды')
+                        raise SessionLost('SSH закрылся без подтверждённого кода завершения команды')
                     result = subprocess.CompletedProcess(cmd, code, bytes(stdout), bytes(stderr))
                     if check and code:
                         raise RuntimeError(f'SSH, код {code}: '+result.stderr.decode('utf-8', errors='replace').strip())
                     return result
                 if not activity:
                     time.sleep(0.01)
-        except (paramiko.SSHException, EOFError) as exc:
+        except (paramiko.SSHException, EOFError, ConnectionError) as exc:
             if time.monotonic() >= deadline:
                 raise subprocess.TimeoutExpired(cmd, timeout, output=bytes(stdout), stderr=bytes(stderr)) from exc
-            raise RuntimeError('SSH-канал прерван. Проверьте состояние перед повтором команды.') from None
+            raise SessionLost('SSH-канал прерван. Проверьте состояние перед повтором команды.') from None
         finally:
             watchdog.cancel()
             close_channel()

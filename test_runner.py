@@ -4,7 +4,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import run
 from fixtures import audio_image, timer_image
 from prepare import MissingPlayStateMonitor, Unsupported
@@ -48,6 +48,87 @@ class AudioFallbackTests(unittest.TestCase):
             for mode, count in [('both', 2), ('audio', 1), ('timer', 1)]:
                 self.assertEqual(len(run.plan_test(self.files, self.folder, mode, False)), count)
             ask.assert_not_called()
+
+class TraceTests(unittest.TestCase):
+    def test_only_transient_control_open_failure_is_retried(self):
+        missing = subprocess.CompletedProcess('trace', 1, b'', b'open avrcp control: No such file or directory\n')
+        denied = subprocess.CompletedProcess('trace', 1, b'', b'open avrcp control: Permission denied\n')
+        ok = subprocess.CompletedProcess('trace', 0, b'completed\n', b'')
+        for replies, succeeds in [([missing, ok], True), ([missing]*3, False), ([denied], False)]:
+            with self.subTest(replies=replies), tempfile.TemporaryDirectory() as tmp, patch('run.time.sleep') as wait:
+                session = Mock(remote='/trace-test')
+                session.call.side_effect = replies
+                if succeeds:
+                    run.trace_capture(session, Path(tmp), 'patched')
+                else:
+                    with self.assertRaises(RuntimeError):
+                        run.trace_capture(session, Path(tmp), 'patched')
+                self.assertEqual(wait.call_count, len(replies)-1)
+                self.assertEqual([call.args[0] for call in session.call.call_args_list],
+                                 ['/trace-test/status_trace 60']*len(replies))
+                self.assertEqual((Path(tmp)/'patched-status.log').read_bytes(), replies[-1].stdout+replies[-1].stderr)
+
+
+class LivePlanTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name)
+        self.session = Mock(remote='/test')
+        self.missing = subprocess.CompletedProcess('check', 2, b'',
+            b'libNmeAvrcp.so: expected one live mapping, found 0\nPREFLIGHT_FAILED_NO_CHANGES\n')
+        self.ok = subprocess.CompletedProcess('check', 0, b'CHECK_OK_NO_CHANGES\n', b'')
+
+    def test_ready_after_playback_starts(self):
+        self.session.call.side_effect = [self.missing, self.ok]
+        with patch('run.confirm', return_value=True):
+            self.assertTrue(run.check_live_plan(self.session, self.folder, interactive=True))
+        self.assertEqual(self.session.call.call_count, 2)
+        self.assertEqual(self.session.call.call_args_list[0], self.session.call.call_args_list[1])
+        self.assertEqual((self.folder/'live-check-first.log').read_bytes(), self.missing.stderr)
+        self.assertEqual((self.folder/'live-check.log').read_bytes(), self.ok.stdout)
+
+    def test_still_missing_or_noninteractive(self):
+        for interactive in (True, False):
+            self.session.reset_mock()
+            self.session.call.return_value = self.missing
+            with patch('run.confirm', return_value=True) as ask, self.assertRaisesRegex(RuntimeError, 'не нашла'):
+                run.check_live_plan(self.session, self.folder, interactive)
+            self.assertEqual(ask.call_count, int(interactive))
+            self.assertEqual(self.session.call.call_count, 2 if interactive else 1)
+            self.session.log.assert_called_once_with('slog-preflight.txt', 'sloginfo')
+
+    def test_cancel_before_retry(self):
+        self.session.call.return_value = self.missing
+        with patch('run.confirm', return_value=False):
+            self.assertFalse(run.check_live_plan(self.session, self.folder, interactive=True))
+        self.session.call.assert_called_once()
+
+    def test_unload_diagnostic_uses_latest_io_nme_module_event(self):
+        slog = self.folder/'slog-preflight.txt'
+        unload = b'io-nme L2 Z0 T02 NmeClassDLL Unload(NmeAvrcp)\n'
+        connected = b'MARKER BT-ServiceConnect(A2DP)_ok\n'
+        active = b'io-nme L2 Z4 T07 NmeAVRCP received bytes/sec: 100\n'
+        for data, unloaded in ((active + unload + connected, True),
+                               (unload + active, False), (connected, False)):
+            with self.subTest(data=data):
+                slog.write_bytes(data)
+                self.session.call.return_value = self.missing
+                with self.assertRaises(RuntimeError) as error:
+                    run.check_live_plan(self.session, self.folder, interactive=False)
+                self.assertEqual('о выгрузке модуля' in str(error.exception), unloaded)
+
+    def test_other_failures_do_not_retry(self):
+        for result in (subprocess.CompletedProcess('check', 2, b'', self.missing.stderr.replace(b'found 0', b'found 2')),
+                       subprocess.CompletedProcess('check', 2, b'', b'CONTEXT_MISMATCH\n'),
+                       subprocess.CompletedProcess('check', 0, b'', b'')):
+            self.session.reset_mock()
+            self.session.call.return_value = result
+            with patch('run.confirm') as ask, self.assertRaisesRegex(RuntimeError, 'Проверка памяти'):
+                run.check_live_plan(self.session, self.folder, interactive=True)
+            ask.assert_not_called()
+            self.session.call.assert_called_once()
+
 
 class FakeSession:
     def __init__(self):
