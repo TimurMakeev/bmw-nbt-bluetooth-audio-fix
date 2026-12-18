@@ -56,5 +56,5 @@
     "validate.py": "674da3cec48ece0c875d707255cf780cb4fdd152c64f1add43d31ba70c2ce9a9"
   },
   "compatibility": "Audio signatures and live checks. Microphone requires a matching phone stack.",
-  "vehicle_validation": "See docs/VALIDATION.md; vehicle results are separate from installation checks"
+  "vehicle_validation": "See docs/VEHICLE_TEST_2026-12-06.md for the vehicle test. Installation checks are separate."
 }

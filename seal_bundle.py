@@ -28,7 +28,7 @@ update-autostart.command'''.split()
     names.append('payload-sha256.json')
     manifest = dict(schema=1, files={n: digest(n) for n in sorted(names)},
                     compatibility='Audio signatures and live checks. Microphone requires a matching phone stack.',
-                    vehicle_validation='See docs/VALIDATION.md; vehicle results are separate from installation checks')
+                    vehicle_validation='See docs/VEHICLE_TEST_2026-12-06.md for the vehicle test. Installation checks are separate.')
     (HERE/'autostart/manifest.json').write_text(json.dumps(manifest, indent=2)+'\n', encoding='utf-8', newline='\n')
     print('Bundle sealed locally. This does not certify vehicle compatibility.')
 

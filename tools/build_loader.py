@@ -1,4 +1,4 @@
-"""Cross-build loader_check or the isolated QNX observer. See docs/DEVELOPMENT.md."""
+"""Cross-build loader_check or the isolated QNX observer."""
 import argparse
 from pathlib import Path
 import subprocess

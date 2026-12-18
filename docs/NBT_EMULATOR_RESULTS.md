@@ -343,7 +343,7 @@ DIAG again=804b680 symbol=b82023b4
 проверка запрашивает библиотеку с `RTLD_NOLOAD` без `RTLD_NODELETE`. Успех
 требует прежнего адреса символа и успешного закрытия контрольного дескриптора.
 Так проверяется сохранение образа без повторной загрузки. В журнале отказа
-теперь указана конкретная операция. [Сборка на Windows](DEVELOPMENT.md#standalone-loader-build-used-for-the-windows-qnx-retest)
+теперь указана конкретная операция. Сборка на Windows
 дала SHA-256 `410b6dfc2aae25e1eb6bb6b9916eb572a2c098dea614b99ab8239be9cc1b4c27`.
 
 ### Почему RAM-тест возвращал 1
@@ -432,7 +432,7 @@ py -3.13 -B -X utf8 tools\qnx_probe.py --emulator C:\NBT --ifs $ifs
 py -3.13 -B -X utf8 tools\qnx_hmi.py --emulator C:\NBT --ifs $ifs --sleep
 ```
 
-Для штатного менеджера BMW [соберите утилиту чтения состояния](DEVELOPMENT.md#read-only-instance-observer-for-bmw-hmicontrol).
+Для штатного менеджера BMW соберите утилиту чтения состояния.
 Запускайте без `--lifecycle`. Тест сам создаёт изолированную VM, сохраняет
 `responses.json`, `evidence.json`, кадры и журнал в `.local/hmi-*/`.
 
@@ -440,7 +440,7 @@ py -3.13 -B -X utf8 tools\qnx_hmi.py --emulator C:\NBT --ifs $ifs --sleep
 py -3.13 -B -X utf8 tools\qnx_hmi.py --emulator C:\NBT --ifs $ifs --manager
 ```
 
-Для отдельного теста с перезапуском HMI [соберите тестовый адаптер](DEVELOPMENT.md#disposable-hmi-lifecycle-adapter)
+Для отдельного теста с перезапуском HMI соберите тестовый адаптер
 в `.local/`. SHA-256 проверенной сборки —
 `f8ccdf64005e93d4039c7204f045cdbeb2e85363716ac83827aa46d579eb9646`.
 С тем же `$ifs` выполните команду ниже. Ожидаются `HMI_LIFECYCLE_OK` и код 0.
