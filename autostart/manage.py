@@ -8,6 +8,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -15,7 +16,7 @@ HERE=Path(__file__).resolve().parent
 KIT=HERE.parent
 sys.path.insert(0,str(KIT))
 from run import operation_session, REMOTE_FILES, crc, DATA
-from prepare import audio_plan, timer_plan, unpack, write_plan
+from prepare import MissingPlayStateMonitor, audio_plan, timer_plan, unpack, write_plan
 
 P='/var/opt/hmi/data/rw/NbtBtAudioPatch'
 D='/var/opt/hmi/data/rw/Plugins/NbtBtAudioPatch'
@@ -46,6 +47,16 @@ def sound_confirmed(path):
     return answer not in ('', '0', 'нет', 'no')
 
 
+def firmware_plan(folder):
+    app = unpack((folder/'NBTMediaMainApp').read_bytes())
+    audio = audio_plan((folder/'libNmeAvrcp.so').read_bytes())
+    try:
+        timer = timer_plan(app)
+    except MissingPlayStateMonitor:
+        return [audio]
+    return [timer, audio]
+
+
 def tested_session(path):
     if path:
         folder=Path(path).expanduser().resolve()
@@ -54,10 +65,10 @@ def tested_session(path):
         if active.is_file():folder=Path(json.loads(active.read_text(encoding='utf-8'))['folder']).resolve()
         else:
             observation=latest_observation(DATA)
-            if observation is None:raise ValueError('Сначала нужен успешный автомобильный тест python nbt.py test; установки ещё не было')
+            if observation is None:raise ValueError('Архив теста отсутствует. Установка доступна через главное меню.')
             folder=observation.parent
-    records=[timer_plan(unpack((folder/'NBTMediaMainApp').read_bytes())),audio_plan((folder/'libNmeAvrcp.so').read_bytes())]
-    if json.loads((folder/'plan.json').read_text(encoding='utf-8'))!=records:raise ValueError('Нужен проверенный план режима both')
+    records=firmware_plan(folder)
+    if json.loads((folder/'plan.json').read_text(encoding='utf-8'))!=records:raise ValueError('Проверенный план не совпадает с прошивкой (both или audio)')
     selftest=folder/'selftest.log'
     receipt_path=folder/'runtime-receipt.json'
     if receipt_path.is_file():
@@ -76,12 +87,21 @@ def tested_session(path):
     if tested['ram_patch.experimental']!=sha((KIT/'ram_patch.experimental').read_bytes()):
         raise ValueError('Исполняемый модуль изменился после теста; сначала повтори RAM-тест')
     log=(folder/'patch.log').read_text(encoding='utf-8')
-    if any(s not in log for s in ('APPLY NBTMediaMainApp bytes=1 OK','APPLY libNmeAvrcp.so bytes=88 OK','PATCH_ACTIVE_UNTIL_MANUAL_ROLLBACK')):
-        raise ValueError('В журнале нет подтверждённого применения обеих частей')
+    expected = ['APPLY libNmeAvrcp.so bytes=88 OK']
+    if len(records) == 2:
+        expected.insert(0, 'APPLY NBTMediaMainApp bytes=1 OK')
+    else:
+        if not re.fullmatch('[0-9A-HJ-NPR-Z]{7}', (folder/'vehicle-suffix.txt').read_text().strip()):
+            raise ValueError('Нет привязки теста к автомобилю')
+        if 'CHECK_OK_NO_CHANGES' not in (folder/'live-check.log').read_text().splitlines():
+            raise ValueError('Нет проверки исходной памяти аудиомодуля')
+    if ([line for line in log.splitlines() if line.startswith('APPLY ')] != expected
+            or 'PATCH_ACTIVE_UNTIL_MANUAL_ROLLBACK' not in log.splitlines()):
+        raise ValueError('Журнал применения не совпадает с планом')
     if 'SELFTEST_OK' not in selftest.read_text(encoding='utf-8'):
-        raise ValueError('Самопроверка не пройдена. Повторите тест звука.')
+        raise ValueError('Архив не содержит успешной самопроверки.')
     if not sound_confirmed(folder/'observation.txt'):
-        raise ValueError('Успешный результат теста звука не подтверждён. Повторите тест перед установкой автозапуска.')
+        raise ValueError('Результат теста звука в архиве не подтверждён. Используйте установку в главном меню.')
     return folder,records
 
 def origins(folder):
@@ -96,20 +116,25 @@ def origins(folder):
     if set(result)!=set(REMOTE_FILES):raise ValueError('Не записаны оба исходных файла')
     return result
 
-def package(folder,records,out,bundle):
-    paths=origins(folder)
+def package(folder,records,out,bundle,*,route=None):
+    if not records and route is None:
+        raise ValueError('Не выбрано ни одного модуля')
+    paths=origins(folder) if records else {}
+    selected = ('audio+mic' if route else 'audio') if records else 'mic'
     write_plan(records,out)
     runtime={
-        'owner.txt':OWNER.encode(),'ram_patch':(KIT/'ram_patch.experimental').read_bytes(),
+        'features':(selected+'\n').encode(), 'owner.txt':OWNER.encode(),'ram_patch':(KIT/'ram_patch.experimental').read_bytes(),
         'fs_util':(HERE/'fs_util').read_bytes(),
         'supervisor':(HERE/'supervisor').read_bytes(),'autostart.version':b'2\n',
         'boot.sh':(HERE/'boot.sh').read_bytes(),'plan.txt':(out/'plan.txt').read_bytes(),
         'plan.json':(out/'plan.json').read_bytes(),
-        'vehicle.cksum':checksums({paths[n]:(folder/n).read_bytes() for n in REMOTE_FILES}),
+        'vehicle.cksum':checksums({paths[n]:(folder/n).read_bytes() for n in paths}) if records else route[1],
         'plugin.manifest.original':(HERE/'NbtBtAudioPatch.manifest').read_bytes(),
-        'installation.json':(json.dumps(dict(schema=1,test_session=str(folder),bundle=bundle,
-             original_sha256={n:sha((folder/n).read_bytes()) for n in REMOTE_FILES}),indent=2)+'\n').encode(),
+        'installation.json':(json.dumps(dict(schema=2,features=selected,bundle=bundle,
+             original_sha256={n:sha((folder/n).read_bytes()) for n in paths}),indent=2)+'\n').encode(),
     }
+    if route is not None:
+        runtime['route_iphone'],runtime['route.cksum']=route
     plugins={n:(HERE/n).read_bytes() for n in PLUGIN_FILES}
     runtime['package.cksum']=checksums({**{P+'/'+n:b for n,b in runtime.items()},**{D+'/'+n:b for n,b in plugins.items()}})
     all_files={**{'runtime/'+n:b for n,b in runtime.items()},**{'plugin/'+n:b for n,b in plugins.items()}}
@@ -128,14 +153,35 @@ def upload_bytes(session,out,name,data):
     file=out/('upload-'+name.replace('/','_'));file.write_bytes(data)
     session.upload(file,name)
 
-def install(session,folder,records,out,bundle):
+def start_services(session, has_audio, has_mic):
+    session.call(P+'/supervisor --start', timeout=10)
+    # Start now even with no phone connected. Do not wait for Bluetooth.
+    deadline=time.monotonic()+12
+    while time.monotonic()<deadline:
+        state=session.call('cat /fs/ram3/nbt-bt-autostart/state',check=False).stdout.strip()
+        if b'REFUSED' in state or b'FAILED' in state:
+            raise RuntimeError('Автозапуск записан, служба отклонила запуск. '+state.decode(errors='replace'))
+        ready = state in (b'WAITING_FOR_MEDIA', b'WAITING_FOR_STABLE_MEDIA', b'PATCH_SESSION_RUNNING',
+                          b'RESTORED_WAITING_FOR_MEDIA') if has_audio else state == b'MIC_ONLY'
+        if ready and session.call(P+'/supervisor --status',check=False).returncode == 0:
+            if not has_mic or session.call(P+'/route_iphone status',check=False).returncode == 0:
+                return
+        time.sleep(0.4)
+    raise RuntimeError('Автозапуск записан, запуск служб пока не подтверждён.')
+
+
+def install(session,folder,records,out,bundle,*,route=None,direct=False):
+    vehicle_file = folder/'vehicle-suffix.txt'
+    if vehicle_file.is_file() or (not direct and len(records) == 1):
+        vin = getattr(getattr(session, 'vehicle', None), 'vin', '')
+        if not vin or vin[-7:] != vehicle_file.read_text().strip():
+            raise RuntimeError('VIN не совпадает с автомобилем, на котором проверен патч')
     identity_path=folder/'connection.json'
     if identity_path.is_file() and json.loads(identity_path.read_text(encoding='utf-8')) != session.identity:
         raise RuntimeError('Материалы теста принадлежат другому SSH-устройству')
-    files,paths=package(folder,records,out/'package',bundle)
+    files,paths=package(folder,records,out/'package',bundle,route=route)
     for name,path in paths.items():
         if pull_exact(session,path)!=(folder/name).read_bytes():raise RuntimeError('Версия на NBT изменилась после теста: '+name)
-    # The explicit install action is for after the successful audible test.
     # Probe-only ELF loading runs in its OWN process, never inside HmiMain3D.
     session.call('umask 077; mkdir '+shlex.quote(session.remote)+' && mkdir '+shlex.quote(session.remote+'/runtime')+' '+shlex.quote(session.remote+'/plugin'))
     for name,data in files.items():upload_bytes(session,out,name,data)
@@ -150,6 +196,11 @@ def install(session,folder,records,out,bundle):
     (out/'supervisor-selftest.log').write_bytes(probe.stdout+probe.stderr)
     if probe.returncode or b'SUPERVISOR_LOCK_EXEC_SELFTEST_OK' not in probe.stdout:
         raise RuntimeError('Проверка блокировки наблюдателя не пройдена; постоянные файлы не записывались')
+    if records:
+        probe=session.call(shlex.quote(session.remote+'/runtime/ram_patch')+' --selftest', timeout=30, check=False)
+        (out/'helper-selftest.log').write_bytes(probe.stdout+probe.stderr)
+        if probe.returncode or b'SELFTEST_OK' not in probe.stdout:
+            raise RuntimeError('Самопроверка аудиомодуля не пройдена. Пакет не установлен.')
     session.upload(HERE/'remote_install.sh','install.sh')
     r=session.call('/bin/sh '+shlex.quote(session.remote+'/install.sh')+' '+shlex.quote(session.remote),timeout=60,check=False)
     (out/'install.log').write_bytes(r.stdout+r.stderr)
@@ -163,8 +214,9 @@ def install(session,folder,records,out,bundle):
             # Revoking the positive marker is enough to prevent new native writes.
             session.call('rm -f '+shlex.quote(P+'/enabled'))
             raise RuntimeError('Итоговая сверка не прошла; разрешение автозапуска снято')
-    print('УСТАНОВЛЕНО. Автозапуск включён для следующего обычного старта iDrive/NBT. Перезапуск не выполнялся.')
-    print('Первую загрузку проверить по python nbt.py status: загрузка плагина и запуск его factory ещё не проверены на машине.')
+    start_services(session, bool(records), route is not None)
+    print('Автозапуск включён.')
+
 
 def disable(session,out):
     session.call('umask 077; mkdir '+shlex.quote(session.remote))
@@ -175,7 +227,7 @@ def disable(session,out):
     r=session.call('/bin/sh '+shlex.quote(session.remote+'/disable.sh')+' '+shlex.quote(session.remote+'/ram_patch'),timeout=55,check=False)
     (out/'disable.log').write_bytes(r.stdout+r.stderr)
     print(r.stdout.decode(errors='replace'),end='')
-    if r.returncode or b'DISABLED_AND_ORIGINAL_MEMORY_VERIFIED' not in r.stdout:
+    if r.returncode or not any(token in r.stdout.splitlines() for token in (b'DISABLED_AND_ORIGINAL_MEMORY_VERIFIED', b'DISABLED_NO_AUDIO_SESSION')):
         raise RuntimeError('Полное отключение не подтверждено; смотри disable.log. Если enabled уже удалён, будущие применения запрещены.')
     print('Патч отключён сейчас и после будущих перезапусков. Файлы пакета оставлены неактивными для диагностики.')
 
@@ -195,6 +247,12 @@ def main(argv=None, settings=None, connected=None):
     p.add_argument('--tested-session',type=Path,help='Папка успешного автомобильного RAM-теста')
     a=p.parse_args(argv);bundle=audit_bundle()
     DATA.mkdir(mode=0o700,exist_ok=True)
+    if a.action=='install' and a.tested_session is None:
+        from autostart.features import apply
+        if connected is not None:
+            return apply(connected,'install','audio')
+        with operation_session(DATA,settings) as session:
+            return apply(session,'install','audio')
     folder=records=None
     if a.action in ('install','prepare'):folder,records=tested_session(a.tested_session)
     out=Path(tempfile.mkdtemp(prefix=datetime.now().strftime('auto-'+a.action+'-%Y%m%d-%H%M%S-'),dir=DATA))

@@ -5,3 +5,6 @@
 autostart/fs_util binary
 autostart/loader_check binary
 resources/*.bin binary
+
+autostart/route_iphone binary
+autostart/supervisor binary

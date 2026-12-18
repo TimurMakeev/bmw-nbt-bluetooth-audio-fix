@@ -62,6 +62,23 @@ for f in libNbtBtAudioPatch.so NbtBtAudioPatch.xml NbtBtAudioPatch_ALL_Texts.zip
     cp "$S/plugin/$f" "$B/$f"
     cmp -s "$S/plugin/$f" "$B/$f" || exit 3
 done
+# Legacy audio packages may have no component selector.
+if test -f "$S/runtime/features"; then
+    cp "$S/runtime/features" "$A/features"
+    cmp -s "$S/runtime/features" "$A/features" || exit 3
+    case "$(cat "$A/features")" in
+        audio) test ! -f "$S/runtime/route_iphone" || exit 3;;
+        mic|audio+mic) test -s "$S/runtime/route_iphone" && test -s "$S/runtime/route.cksum" || exit 3;;
+        *) exit 3;;
+    esac
+fi
+if test -f "$S/runtime/route_iphone" || test -f "$S/runtime/route.cksum"; then
+    for f in route_iphone route.cksum; do
+        cp "$S/runtime/$f" "$A/$f"
+        cmp -s "$S/runtime/$f" "$A/$f" || exit 3
+    done
+    chmod 700 "$A/route_iphone"
+fi
 chmod 700 "$A" "$A/ram_patch" "$A/fs_util" "$A/supervisor" "$A/boot.sh"
 chmod 755 "$B" "$B/libNbtBtAudioPatch.so"
 chmod 644 "$B/NbtBtAudioPatch.xml" "$B/NbtBtAudioPatch.manifest" "$B/NbtBtAudioPatch_ALL_Texts.zip" "$B/NbtBtAudioPatch_ALL_Images.zip"
@@ -80,15 +97,28 @@ n=0
 while :; do
     pidin arguments > "$R/update-processes.log" || exit 4
     busy=0
-    if grep -F -e "$P/ram_patch" -e "$P/boot.sh" "$R/update-processes.log"; then busy=1;
+    if grep -F -e "$P/ram_patch" -e "$P/boot.sh" -e "$P/route_iphone" "$R/update-processes.log"; then busy=1;
     else status=$?; test "$status" = 1 || exit 4; fi
     if test ! -d /fs/ram3/nbt-ram-patch.lock && test "$busy" = 0; then break; fi
     test "$n" -lt 45 || { echo DISABLED_BUT_OLD_SESSION_NOT_FINISHED; exit 4; }
     n=$((n+1)); sleep 1
 done
-"$S/runtime/ram_patch" --check "$S/runtime/plan.txt" > "$R/update-original-check.log" 2>&1 || {
-    echo DISABLED_BUT_ORIGINAL_MEMORY_NOT_CONFIRMED; exit 4;
-}
+audio_checked=0
+if test -f "$P/features" && test "$(cat "$P/features")" = mic; then
+    test "$(cat "$P/plan.txt")" = NBT_RAM_PATCH_V2 || exit 5
+elif "$S/runtime/ram_patch" --check "$P/plan.txt" > "$R/update-original-check.log" 2>&1; then
+    audio_checked=1
+else
+    rc=$?
+    # No writer/lock remains. Only a missing mapping with no prior apply
+    # or positive guard rollback evidence may defer the live check.
+    test "$rc" = 2 && grep -q 'expected one live mapping, found 0$' "$R/update-original-check.log" &&
+        grep -q '^PREFLIGHT_FAILED_NO_CHANGES$' "$R/update-original-check.log" || { echo MEMORY_CHECK_FAILED; exit 5; }
+    if test -s "$R/patch.log"; then
+        grep -q '^ROLLBACK_CONFIRMED_BY_GUARD$' "$R/patch.log" || { echo ROLLBACK_UNCONFIRMED; exit 5; }
+    fi
+    echo AUDIO_NOT_LOADED
+fi
 # Old launcher directory is removable only after its processes ended and original
 # bytes were checked. Never remove nbt-ram-patch.lock, even if it looks stale.
 if test -d /fs/ram3/nbt-bt-autostart.lock; then "$F" rmdir /fs/ram3/nbt-bt-autostart.lock; fi

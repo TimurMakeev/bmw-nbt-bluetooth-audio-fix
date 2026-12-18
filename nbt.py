@@ -10,14 +10,13 @@ from datetime import datetime
 from pathlib import Path
 
 import enet
-from prepare import MissingPlayStateMonitor, Unsupported, audio_plan, timer_plan, unpack
 import run
-from patch_state import inspect_patch
+from patch_state import components
 from ssh_transport import SessionLost
 import ssh_setup
 import verify_bundle
-from autostart import manage
-from host import DATA, Settings, adapters, confirm
+from autostart import features, manage
+from host import DATA, Settings, adapters
 
 
 def common(parser):
@@ -38,8 +37,9 @@ def parser():
         'doctor': 'Проверить локальное окружение и ENET, без входа на NBT',
         'pair': 'Проверить и сохранить SSH-ключ своей NBT',
         'check': 'Проверить совместимость без патча медиапроцессов',
-        'test': 'Применить RAM-патч и проверить голосовое',
-        'rollback': 'Отменить временный патч и проверить память',
+        'test': 'Временный аудиопатч с диагностикой',
+        'install': 'Установить звук или микрофон с автозапуском',
+        'rollback': 'Откатить выбранный патч. Без параметров — прежний временный сеанс',
         'status': 'Прочитать статус, процессы и журналы автозапуска',
         'logs': 'Скачать диагностические журналы',
         'download': 'Скачать два штатных медиамодуля для локального анализа',
@@ -49,6 +49,10 @@ def parser():
     for name, description in descriptions.items():
         child = commands.add_parser(name, help=description, description=description)
         common(child)
+        if name == 'install':
+            child.add_argument('component', choices=('audio','mic'))
+        if name == 'rollback':
+            child.add_argument('component', choices=('audio','mic'), nargs='?')
         if name in ('check', 'test'):
             child.add_argument('--mode', choices=('both', 'audio', 'timer'), default='both')
         if name == 'test':
@@ -148,6 +152,10 @@ def dispatch(args, settings):
     manage.audit_bundle()
     if command == 'pair':
         return ssh_setup.main(settings)
+    if command == 'install' or (command == 'rollback' and args.component):
+        return component_command(settings, command, args.component)
+    if command == 'autostart' and args.action == 'install' and not args.tested_session:
+        return component_command(settings, 'install', 'audio')
     if command in ('check', 'test', 'rollback'):
         options = ['--rollback'] if command == 'rollback' else ['--mode', args.mode]
         if command == 'check':
@@ -170,14 +178,17 @@ MENU = (
     ('Проверить компьютер и ENET', ['doctor']),
     ('Подключиться и сохранить ключ SSH', ['pair']),
     ('Проверить совместимость без патча', ['check']),
-    ('Запустить тест голосового с RAM-патчем', ['test']),
+    ('Диагностика с временным аудиопатчем', ['test']),
     ('Статус и журналы автозапуска', ['status']),
     ('Откатить временный патч', ['rollback']),
-    ('Установить автозапуск после успешного теста', ['autostart', 'install']),
-    ('Отключить автозапуск и откатить патч', ['autostart', 'disable']),
+    ('Поставить патч на звук с автозапуском', ['install', 'audio']),
+    ('Отключить оба патча и автозапуск', ['autostart', 'disable']),
     ('Скачать журналы диагностики', ['logs']),
     ('Скачать штатные медиамодули', ['download']),
     ('Подготовить пакет автозапуска локально', ['autostart', 'prepare']),
+    ('Поставить патч на микрофон с автозапуском', ['install', 'mic']),
+    ('Откатить патч на звук', ['rollback', 'audio']),
+    ('Откатить патч на микрофон', ['rollback', 'mic']),
     ('Обновить установленный автозапуск с резервной копией', ['autostart', 'update']),
 )
 
@@ -200,12 +211,12 @@ def advanced(settings):
         show_settings(settings)
         for index, (title, _) in enumerate(MENU, 1):
             print(f'{index:2}. {title}')
-        print('13. Настройки подключения\n 0. Выход (уже запущенный патч продолжит работать)')
+        print(f'{len(MENU)+1}. Настройки подключения\n 0. Выход (уже запущенный патч продолжит работать)')
         try:
             choice = input('\nВыберите действие: ').strip()
             if choice == '0':
                 return
-            if choice == '13':
+            if choice == str(len(MENU)+1):
                 settings = configure(settings)
                 continue
             if not choice.isdigit() or not 1 <= int(choice) <= len(MENU):
@@ -224,83 +235,51 @@ def advanced(settings):
 ERRORS = (OSError, ValueError, RuntimeError, subprocess.SubprocessError)
 
 
-def compatibility_reason(session):
-    # Session.pull verifies the checksum and keeps the local copies in this temporary folder.
-    with tempfile.TemporaryDirectory(prefix='nbt-compat-') as tmp:
-        with run.operation_session(Path(tmp), session.settings, connected=session) as reader:
-            for module in ('libNmeAvrcp.so', 'NBTMediaMainApp'):
-                data = reader.pull(module)
-                try:
-                    if module == 'libNmeAvrcp.so':
-                        audio_plan(data)
-                    else:
-                        timer_plan(unpack(data))
-                except MissingPlayStateMonitor:
-                    return ('Аудиомодуль распознан. В NBTMediaMainApp отсутствует PlayStateMonitor. '
-                            'Этот пакет не поддерживает автозагрузку одного аудиопатча.')
-                except Unsupported as exc:
-                    return f'Версия {module} не поддерживается этим пакетом. {exc}'
-    return ('Оба модуля распознаны. Для автозагрузки этот пакет требует сохранённый '
-            'успешный тест полного патча. Такого подтверждения установщик не нашёл.')
-
-
-def report_failure(action, reason):
-    print(f'\nОтчёт для поддержки\nBMW NBT Bluetooth Audio Fix\nДействие: {action}\nПричина: {reason}\n')
+def component_command(settings, action, component):
+    cars = enet.scan(settings)
+    if len(cars) != 1:
+        raise RuntimeError('Нужен один автомобиль ENET. Для выбора машины используйте меню.')
+    DATA.mkdir(mode=0o700, exist_ok=True)
+    with run.Session(DATA, settings=settings) as session:
+        session.connect(first_use=True, vehicle=cars[0])
+        features.apply(session, action, component)
 
 
 def vehicle_menu(session):
     while True:
         try:
-            message, actions = inspect_patch(session)
+            state = components(session)
         except SessionLost:
-            print('Связь прервалась при чтении статуса. Переподключаюсь к выбранной NBT.')
             session.reconnect()
-            message, actions = inspect_patch(session)
+            state = components(session)
         print('\n'+session.vehicle.label()+' · NBT '+session.identity['host'])
-        print(message)
-        commands = dict(actions)
-        print('  1. Поставить патч' + ('' if 'Поставить' in commands else ' (недоступно)'))
-        print('  2. Откатить патч' + ('' if 'Откатить' in commands else ' (недоступно)'))
+        print(state.message)
+        print('Установка с автозапуском · только на стоянке')
+        actions = {}
+        for index, (key, name) in enumerate(features.LABEL.items(), 1):
+            installed = key in state.enabled
+            label = ('Откатить' if installed else 'Поставить')+' патч на '+name
+            if state.blocked or (state.manual and key != 'audio'):
+                label += ' (недоступно)'
+            else:
+                actions[str(index)] = ('rollback' if installed else 'install', key)
+            print(f'  {index}. {label}')
+        print('     Патч микрофона переводит и звонки на основной iPhone.')
         choice = input('Действие (0 — выход): ').strip()
         if choice == '0':
             return choice
         if not session.transport.is_authenticated():
             session.reconnect()
             continue
-        if not choice:
-            continue
-        if choice not in ('1', '2'):
-            print('Выберите 1 или 2.')
-            continue
-        title = 'Поставить' if choice == '1' else 'Откатить'
-        command = commands.get(title)
-        if command is None:
-            report_failure(title, message)
-            continue
-        if command != 'check compatibility' and not confirm(title+' патч на стоящем автомобиле?'):
+        if choice not in actions:
             continue
         try:
-            try:
-                current, available = inspect_patch(session)
-            except SessionLost:
-                print('Связь прервалась до запуска действия. После переподключения выберите действие снова.')
-                session.reconnect()
-                continue
-            if (title, command) not in available:
-                report_failure(title, 'Состояние изменилось. '+current)
-                continue
-            manage.audit_bundle()
-            if command == 'check compatibility':
-                print('Проверяю совместимость…', flush=True)
-                report_failure(title, compatibility_reason(session))
-            elif command.startswith('autostart '):
-                manage.main(command.split()[1:], settings=session.settings, connected=session)
-            elif command == 'rollback':
-                run.main(['--rollback'], settings=session.settings, connected=session)
+            features.apply(session, *actions[choice], expected=state.config)
+        except SessionLost:
+            print('Связь прервалась. Обновляю статус без повтора действия.')
+            session.reconnect()
         except ERRORS as exc:
-            report_failure(title, str(exc))
-            return
-
+            print('Операция не подтверждена. '+str(exc))
 
 
 def menu(settings):

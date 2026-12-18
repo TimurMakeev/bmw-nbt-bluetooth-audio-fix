@@ -66,6 +66,22 @@ class SessionTests(unittest.TestCase):
         observation.write_text('1\n', encoding='utf-8')
         self.assertEqual(manage.tested_session(self.p)[0], self.p.resolve())
 
+    def test_audio_only_requires_matching_firmware_log_and_vehicle(self):
+        manage.timer_plan.side_effect=manage.MissingPlayStateMonitor('absent')
+        manage.write_plan([manage.audio_plan(b'lib')],self.p)
+        (self.p/'vehicle-suffix.txt').write_text('G123456')
+        (self.p/'live-check.log').write_text('CHECK_OK_NO_CHANGES\n')
+        with self.assertRaisesRegex(ValueError,'Журнал'):
+            manage.tested_session(self.p)
+        (self.p/'patch.log').write_text('APPLY libNmeAvrcp.so bytes=88 OK\nPATCH_ACTIVE_UNTIL_MANUAL_ROLLBACK\n')
+        folder, records=manage.tested_session(self.p)
+        self.assertEqual([x['module'] for x in records],['libNmeAvrcp.so'])
+        with self.assertRaisesRegex(RuntimeError,'VIN'):
+            manage.install(None,folder,records,None,None)
+        (self.p/'live-check.log').write_text('PREFLIGHT_FAILED_NO_CHANGES')
+        with self.assertRaisesRegex(ValueError,'памяти'):
+            manage.tested_session(self.p)
+
     def test_audio_only_plan_rejected(self):
         p=self.p/'plan.json';p.write_text(json.dumps(json.loads(p.read_text())[1:]))
         with self.assertRaisesRegex(ValueError,'both'):manage.tested_session(self.p)

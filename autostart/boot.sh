@@ -28,7 +28,45 @@ verify() {
     done < "$1"
 }
 verify "$P/package.cksum" || { state PACKAGE_REFUSED; exit 2; }
-verify "$P/vehicle.cksum" || { state FIRMWARE_REFUSED; exit 2; }
+mode=audio
+if test -f "$P/features"; then mode=$(cat "$P/features") || exit 2; fi
+case "$mode" in audio|audio+mic|mic) ;; *) state PACKAGE_REFUSED; exit 2;; esac
+# Optional SGPhone client. Keep its startup and reconnects off the media path.
+route_worker() {
+    owner=$1
+    while test -f "$P/enabled" && "$P/supervisor" --owns "$owner"; do
+        if test -f "$P/route.disabled"; then sleep 3; continue; fi
+        verify "$P/route.cksum" || { echo ROUTE_FIRMWARE_REFUSED; return; }
+        LD_LIBRARY_PATH=/opt/sys/lib:/lib:/usr/lib:/boot/lib "$P/route_iphone" iphone
+        rc=$?
+        case "$rc" in
+            13|20|7) ;; # service detached, disabled, or another instance owns the lock
+            142) ;; # initial service attach timed out
+            *) echo "ROUTE_STOPPED result=$rc"; return;;
+        esac
+        test -f "$P/enabled" || return
+        sleep 3
+    done
+}
+if test "$mode" != audio && test -f "$P/route.cksum" && test -x "$P/route_iphone" &&
+   grep -F -q " $P/route_iphone" "$P/package.cksum" &&
+   grep -F -q " $P/route.cksum" "$P/package.cksum"; then
+    route_worker "$$" </dev/null &
+    route_pid=$!
+elif test "$mode" != audio; then
+    state PACKAGE_REFUSED; exit 2
+fi
+if test "$mode" = mic; then
+    state MIC_ONLY
+    wait "$route_pid"
+    state DISABLED
+    exit 0
+fi
+if ! verify "$P/vehicle.cksum"; then
+    state FIRMWARE_REFUSED
+    if test -n "${route_pid:-}"; then wait "$route_pid"; fi
+    exit 2
+fi
 # A guardian can finish rollback after the launcher has exited with an error.
 # Trust only the current launched session, never an old log or a failed selftest.
 event_restored() {

@@ -28,3 +28,8 @@ their upstream licenses apply. They are not vendored here.
 BMW and iDrive are trademarks of BMW AG. QNX and other product names belong to
 their respective owners. This project is independent and is not endorsed by
 BMW, Harman, Cinemo, Apple or QNX.
+
+The Bluephone microphone client in autostart/route_iphone.c adapts the
+DSI client from nbt-android-auto. It uses a C adapter for the primary phone
+and requests handset routing for an eligible voice session. The required
+notices above and the project license apply to this component as well.

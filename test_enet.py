@@ -229,7 +229,8 @@ class NetworkTests(unittest.TestCase):
             nbt.menu(host.Settings())
         self.assertEqual(self.server.server.auth_count, 1)
         self.assertIn('Обе части RAM-патча активны', self.output.getvalue())
-        self.assertIn('2. Откатить патч', self.output.getvalue())
+        self.assertIn('1. Откатить патч на звук', self.output.getvalue())
+        self.assertIn('2. Поставить патч на микрофон', self.output.getvalue())
         self.assertNotIn('Применить RAM-патч и проверить звук', self.output.getvalue())
         self.prompt.assert_not_called()
         disable.assert_not_called()
@@ -495,15 +496,15 @@ class DiscoveryAndMenuTests(unittest.TestCase):
 
     def test_enter_selects_and_reuses_one_verified_session_for_action(self):
         with patch('enet.scan', return_value=[CAR]), patch('nbt.run.Session') as factory, \
-                patch('nbt.manage.audit_bundle'), patch('nbt.manage.main') as action, \
-                patch('builtins.input', side_effect=['', '2', '1', '0']):
+                patch('nbt.manage.audit_bundle'), patch('nbt.features.apply') as action, \
+                patch('builtins.input', side_effect=['', '1', '0']):
             session = factory.return_value.__enter__.return_value
             session.vehicle = CAR
             session.identity = {'host': HEAD}
             session.call.return_value.stdout = f'FOUND {state.P}/enabled\nOWNED\n'.encode() + b'PROCESSES\n1 init\n'
             nbt.menu(host.Settings())
             session.connect.assert_called_once_with(first_use=True, vehicle=CAR)
-            action.assert_called_once_with(['disable'], settings=session.settings, connected=session)
+            action.assert_called_once_with(session, 'rollback', 'audio', expected=(frozenset({'audio'}), True, False, False, False))
 
     def test_invalid_confirmation_reprompts_before_accepting_a_digit(self):
         for choice, accepted in [('0', False), ('1', True)]:
@@ -513,68 +514,56 @@ class DiscoveryAndMenuTests(unittest.TestCase):
                 self.assertEqual(ask.call_count, len(answers))
                 self.assertIn('1 — да, 0 — нет', ask.call_args.args[0])
 
-    def test_declined_menu_action_returns_to_menu_without_writes(self):
+    def test_component_choices_and_rollback_without_media_prompts(self):
         session = MagicMock(vehicle=CAR, identity={'host': HEAD})
-        session.call.return_value.stdout = f'FOUND {state.P}/enabled\nOWNED\n'.encode() + b'PROCESSES\n1 init\n'
-        with patch('builtins.input', side_effect=['2', '', 'да', '0', '0']), \
-                patch('nbt.run.main') as run_action, patch('nbt.manage.main') as autostart:
-            self.assertEqual(nbt.vehicle_menu(session), '0')
-            run_action.assert_not_called()
-            autostart.assert_not_called()
-
-    def test_clean_car_reports_technical_reason_without_playback_prompt(self):
-        from fixtures import audio_image, timer_image
-        session = MagicMock(vehicle=CAR, identity={'host': HEAD})
-        session.call.return_value.stdout = b'PROCESSES\n1 init\n'
-        session.pull.side_effect = [audio_image(), timer_image().replace(b'PlayStateMonitor', b'XlayStateMonitor')]
-        with patch('builtins.input', side_effect=['1', '0']) as ask, patch('nbt.manage.audit_bundle'), \
-                patch('nbt.manage.main') as install, patch('nbt.run.main') as run_test, \
-                contextlib.redirect_stdout(io.StringIO()) as out:
-            nbt.vehicle_menu(session)
-        self.assertEqual(ask.call_count, 2)
-        for label in ('1. Поставить патч', '2. Откатить патч (недоступно)',
-                      'Отчёт для поддержки', 'отсутствует PlayStateMonitor'):
-            self.assertIn(label, out.getvalue())
-        install.assert_not_called()
-        run_test.assert_not_called()
+        for enabled, answers, action, label in [
+              ((), '1', ('install','audio'), '1. Поставить патч на звук'),
+              ((), '2', ('install','mic'), '2. Поставить патч на микрофон'),
+              (('audio','mic'), '1', ('rollback','audio'), '1. Откатить патч на звук'),
+              (('audio','mic'), '2', ('rollback','mic'), '2. Откатить патч на микрофон')]:
+            view = state.Components('ok', frozenset(enabled), bool(enabled))
+            with self.subTest(action=action), patch('nbt.components', return_value=view), \
+                    patch('builtins.input', side_effect=[answers,'0']) as ask, \
+                    patch('nbt.features.apply') as apply, contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(nbt.vehicle_menu(session), '0')
+                self.assertEqual(ask.call_count, 2)
+                self.assertIn(label, out.getvalue())
+                self.assertIn('звонки', out.getvalue())
+                apply.assert_called_once_with(session,*action,expected=view.config)
 
     def test_disconnect_while_reading_status_discards_pending_action(self):
-        state = ('Автозапуск включён.', [('Откатить', 'autostart disable')])
+        view = state.Components('ok')
         for replies, answers in [
-                ([ssh_transport.SessionLost(), state], ['0']),
-                ([state, ssh_transport.SessionLost(), state], ['2', '1', '0'])]:
+                ([ssh_transport.SessionLost(), view], ['0']),
+                ([view, ssh_transport.SessionLost(), view], ['2','0'])]:
             with self.subTest(answers=answers):
                 session = MagicMock(vehicle=CAR, identity={'host': HEAD})
-                with patch('nbt.inspect_patch', side_effect=replies), \
-                        patch('builtins.input', side_effect=answers), patch('nbt.manage.main') as action:
+                with patch('patch_state.components', side_effect=replies) as probe, \
+                        patch('nbt.components', probe), patch('builtins.input', side_effect=answers), \
+                        patch('nbt.manage.install') as action:
                     self.assertEqual(nbt.vehicle_menu(session), '0')
                 session.reconnect.assert_called_once_with()
                 action.assert_not_called()
 
-    def test_sound_result_controls_install_option_even_after_earlier_success(self):
+    def test_clean_car_install_does_not_depend_on_another_cars_test(self):
         session = MagicMock(identity={'host': HEAD})
         session.call.return_value.stdout = b'PROCESSES\n1 init\n'
-        for answer in ('1', '0'):
-            folder = self.folder/('test-first' if answer == '1' else 'test-second')
-            folder.mkdir()
-            plan = [{'module': 'NBTMediaMainApp'}, {'module': 'libNmeAvrcp.so'}]
-            (folder/'plan.json').write_text(json.dumps(plan))
-            with patch('builtins.input', side_effect=['', answer]):
-                run.record_sound_result(folder)
-            self.assertEqual((folder/'observation.txt').read_text().strip(), answer)
-            actions = [command for title, command in state.inspect_patch(session)[1]]
-            self.assertEqual('autostart install' in actions, answer == '1')
-            (folder/'plan.json').write_text(json.dumps(plan[1:]))
-            self.assertNotIn('autostart install', [cmd for _, cmd in state.inspect_patch(session)[1]])
+        folder = self.folder/'test-old'
+        folder.mkdir()
+        for answer in ('0','1'):
+            (folder/'observation.txt').write_text(answer)
+            view=state.components(session)
+            self.assertFalse(view.blocked)
+            self.assertFalse(view.enabled)
 
-    def test_no_write_on_cancel_or_state_change(self):
+    def test_no_write_on_state_change(self):
         session = MagicMock(vehicle=CAR, identity={'host': HEAD})
-        clean = f'FOUND {state.P}/enabled\nOWNED\nPROCESSES\n1 init\n'.encode()
-        busy = ('FOUND '+state.LOCK+'/stop\n').encode()+clean
-        session.call.side_effect = [MagicMock(stdout=val) for val in (clean, clean, busy, busy)]
-        with patch('builtins.input', side_effect=['2', '0', '2', '1', '0']), patch('nbt.manage.main') as action:
-            nbt.vehicle_menu(session)
-            action.assert_not_called()
+        initial=state.Components('clean')
+        busy=state.Components('busy', blocked=True)
+        with patch('patch_state.components',return_value=busy), patch('nbt.manage.install') as install, \
+                self.assertRaisesRegex(RuntimeError,'Состояние изменилось'):
+            nbt.features.apply(session,'install','audio',expected=initial.config)
+        install.assert_not_called()
 
     def test_active_disabled_foreign_stale_and_manual_states(self):
         session = MagicMock(identity={'host': HEAD})
@@ -588,6 +577,11 @@ class DiscoveryAndMenuTests(unittest.TestCase):
         writer = state.P+'/ram_patch --apply-enabled-identity plan'
         text, actions = inspect(active, log=log, process=writer)
         self.assertIn('обе части', text.lower())
+        audio_log=log.split(b'\n',1)[1]
+        self.assertFalse(state.active_log(audio_log))
+        self.assertTrue(state.active_log(audio_log, audio_only=True))
+        self.assertFalse(state.active_log(log, audio_only=True))
+        self.assertFalse(state.active_log(audio_log+b'\nRESTORE', audio_only=True))
         self.assertEqual(actions[0][1], 'autostart disable')
         self.assertIn('не подтверждена', inspect(active, log=log)[0])
         self.assertIn('не подтверждена', inspect(active, log=log+b'\nALL_ORIGINAL_BYTES_RESTORED', process=writer)[0])
@@ -598,7 +592,7 @@ class DiscoveryAndMenuTests(unittest.TestCase):
         (self.folder/'active-session.json').write_text(json.dumps(recovery))
         self.assertEqual(inspect([state.LOCK], owned=False)[1][0][1], 'rollback')
         session.identity = {'host': 'other'}
-        self.assertEqual(inspect([], owned=False)[1], [])
+        self.assertEqual(inspect([], owned=False)[1][0][1], 'autostart install')
 
     def test_operation_session_restores_scope_and_does_not_replay(self):
         session = MagicMock(folder=self.folder, remote='old', identity={'host': HEAD})

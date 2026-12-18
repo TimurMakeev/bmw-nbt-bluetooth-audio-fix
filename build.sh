@@ -24,4 +24,5 @@ echo '{ global: pluginAppInfo; local: *; };' > "$stage/exports.map"
 for name in loader_check fs_util supervisor; do
     "$cc" -O2 -Wall -Wextra -Werror -I"$NBT_QNX_INCLUDE" "$here/autostart/$name.c" -L"$NBT_QNX_LIBDIR" -o "$stage/$name"
 done
+"$cc" -O2 -Wall -Wextra -Werror -fno-strict-aliasing -Wl,-z,noexecstack -DTRIAL -DSESSION -I"$NBT_QNX_INCLUDE" "$here/autostart/route_iphone.c" -L"$NBT_QNX_LIBDIR" -o "$stage/route_iphone"
 echo 'Built into build/. Review/test before replacing the shipped payload and resealing.'

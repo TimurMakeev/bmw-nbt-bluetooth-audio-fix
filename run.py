@@ -17,7 +17,7 @@ from datetime import datetime
 from pathlib import Path
 
 from prepare import MissingPlayStateMonitor, audio_plan, timer_plan, unpack, write_plan
-from host import DATA, confirm, crc
+from host import DATA, crc
 from ssh_transport import Connection
 
 HERE = Path(__file__).resolve().parent
@@ -105,7 +105,7 @@ def trace_capture(session, folder, phase):
     command = shlex.quote(session.remote+'/status_trace')+' 60'
     logpath = folder/(phase+'-status.log')
     print(('БАЗОВЫЙ ПРОГОН' if phase=='baseline' else 'ЗАПИСЬ С ПАТЧЕМ')+
-          ': запусти голосовое длиннее 30 секунд. Запись — 60 секунд.', flush=True)
+          ' · запись состояния Bluetooth, 60 секунд.', flush=True)
     try:
         for attempt in range(3):
             r = session.call(command, timeout=70, check=False)
@@ -131,6 +131,9 @@ def patch_log(session, folder, remote):
 
 
 def start_patch(session, folder):
+    vin = getattr(getattr(session, 'vehicle', None), 'vin', '')
+    if isinstance(vin, str) and vin:
+        (folder/'vehicle-suffix.txt').write_text(vin[-7:], encoding='ascii')
     command = (shlex.quote(session.remote+'/ram_patch')+' --start '+
                shlex.quote(session.remote+'/plan.txt')+' '+shlex.quote(session.remote+'/patch.log'))
     # Save before sending: a lost SSH reply need not mean no patch was applied.
@@ -141,7 +144,7 @@ def start_patch(session, folder):
         log=patch_log(session,folder,session.remote)
         if 'PATCH_ACTIVE_UNTIL_MANUAL_ROLLBACK' in log:
             print('\nПАТЧ АКТИВЕН БЕЗ ОГРАНИЧЕНИЯ ВРЕМЕНИ.\n'
-                  'Переключи радио → Bluetooth. Завершение записи и отключение компьютера патч не отменяют.',flush=True)
+                  'Завершение записи и отключение компьютера патч не отменяют.',flush=True)
             return
         if any(s in log for s in ('FAILED','MISMATCH','ANOTHER_TEST','PATCH_REGION_BUSY','ALL_ORIGINAL_BYTES_RESTORED')):
             raise RuntimeError('Патч не запущен штатно; смотри patch.log. Для проверки/отката используй python nbt.py rollback.')
@@ -182,13 +185,6 @@ def rollback(session, recovery, helper):
     raise RuntimeError('Откат пока не подтверждён. Сохранены журналы; не запускай второй тест и не удаляй lock.')
 
 
-def record_sound_result(folder):
-    passed = confirm('Голосовое слышно до конца, музыка играет и экран реагирует?')
-    (folder/'observation.txt').write_text('1\n' if passed else '0\n', encoding='utf-8', newline='\n')
-    if not passed:
-        print('Тест звука не пройден. Патч остаётся активным. Выберите «Откатить».')
-
-
 def plan_test(files, folder, mode, check_only):
     records = []
     if mode in ('timer', 'both'):
@@ -201,12 +197,7 @@ def plan_test(files, folder, mode, check_only):
                 raise
             print(exc)
             audio = audio_plan(files['libNmeAvrcp.so'])
-            print('Аудиопатч может сохранить звук Bluetooth на паузе. '
-                  'Таймер воспроизведения останется без изменений. '
-                  'Автозапуск для этого режима недоступен.')
-            if not confirm('Применить только аудиопатч и проверить звук?'):
-                print('Тест отменён. Патч не применялся.')
-                return []
+            print('Доступен только аудиопатч. Таймер останется без изменений.')
             return [audio]
     if mode in ('audio', 'both'):
         records.append(audio_plan(files['libNmeAvrcp.so']))
@@ -244,12 +235,7 @@ def check_live_plan(session, folder, interactive):
             raise RuntimeError(f'Проверка памяти не пройдена. Подробности: {path}')
         if attempt == 0 and interactive:
             (folder/'live-check-first.log').write_bytes(log)
-            print('Проверка не подтвердила наличие libNmeAvrcp.so в памяти. '
-                  'Если музыка уже слышна через BMW, оставьте её играть. '
-                  'Иначе выберите Bluetooth-аудио на NBT и включите музыку.', flush=True)
-            if not confirm('Музыка слышна через BMW? Повторить проверку памяти'):
-                print('Тест остановлен до применения патча.')
-                return False
+            time.sleep(0.5)
             continue
         session.log('slog-preflight.txt', 'sloginfo')
         raise RuntimeError(audio_check_failure(folder/'slog-preflight.txt'))
@@ -305,7 +291,7 @@ def main(argv=None, settings=None, connected=None):
             if a.check_only:
                 print('Проверки пройдены, изменения медиапроцессов не применялись.');return
             if a.capture_iphone:
-                print('Для HCI-записи оставь iPhone по Bluetooth с BMW и подключи кабелем к компьютеру.',flush=True)
+                print('Начинаю запрошенную HCI-запись.',flush=True)
                 capturelog=(folder/'iphone-capture.log').open('wb')
                 capture=subprocess.Popen([str(PYTHON),'-m','pymobiledevice3','btlogger','capture',str(folder/'iphone.pklg')],
                                          stdin=subprocess.DEVNULL,stdout=capturelog,stderr=subprocess.STDOUT,start_new_session=True)
@@ -314,12 +300,9 @@ def main(argv=None, settings=None, connected=None):
                     print('HCI-захват не запустился. Сохраняю логи NBT; отсутствие iAP Play потребует отдельной записи.',flush=True)
             s.log('slog-before.txt','sloginfo')
             if not a.skip_baseline:
-                input('Подготовь голосовое длиннее 30 секунд. Enter — начать исходную запись. ')
                 trace_capture(s,folder,'baseline')
                 s.log('slog-baseline.txt','sloginfo')
-            input('Верни голосовое в начало и поставь на паузу. Enter — включить патч. ')
             start_patch(s,folder)
-            input('Переключи радио → Bluetooth и подготовь то же голосовое. Enter — начать запись с патчем. ')
             try:
                 trace_capture(s,folder,'patched')
                 patch_log(s,folder,s.remote)
@@ -332,7 +315,6 @@ def main(argv=None, settings=None, connected=None):
                 print(reason, flush=True)
                 return
             print('Запись завершена. ПАТЧ ОСТАЁТСЯ АКТИВНЫМ. Для отмены запусти python nbt.py rollback.',flush=True)
-            record_sound_result(folder)
         finally:
             if capture:
                 if capture.poll() is None:

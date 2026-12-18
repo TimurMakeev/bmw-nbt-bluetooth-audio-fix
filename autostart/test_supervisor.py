@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 import manage
 from update import manifest_entries
@@ -46,7 +47,13 @@ restored_event() {
 }
 case "$1" in
 --identity) test ! -f "$T/fail-check" || exit 2; cat "$T/generation";;
---check) test ! -f "$T/fail-check";;
+--check)
+ if test -f "$T/unloaded"; then
+  echo 'libNmeAvrcp.so: expected one live mapping, found 0' >&2
+  echo PREFLIGHT_FAILED_NO_CHANGES >&2
+  exit 2
+ fi
+ test ! -f "$T/fail-check";;
 --selftest) test ! -f "$T/fail-selftest";;
 --stop) touch "$T/stop";;
 --apply-enabled-event)
@@ -67,6 +74,12 @@ case "$1" in
   rm "$T/guard-restore"
   (
    touch "$T/guard-pending"
+   # QNX can retain the writer as the guard's parent until waitpid.
+   # The background subshell inherits the writer shell's $$.
+   if test -f "$T/wait-for-reap"; then
+    while kill -0 "$$" 2>/dev/null && test -f "$P/enabled"; do sleep 0.01; done
+    touch "$T/writer-reaped"
+   fi
    while test -f "$T/hold-guard"; do sleep 0.01; done
    rm "$LOCK/ready"
    rmdir "$LOCK"
@@ -103,14 +116,29 @@ esac
         self.tmp.cleanup()
     def run_script(self,name,*args):
         return subprocess.run(['/bin/sh',str(self.scripts[name]),*map(str,args)],capture_output=True,text=True,timeout=8,env=self.env)
-    def staged(self,stage=None):
+    def staged(self,stage=None,mode=None,*,legacy_menu=False):
         stage=stage or self.stage
         firmware=self.root/'firmware';firmware.write_bytes(b'original firmware')
         runtime={n:b'x' for n in ('plan.txt','plan.json','installation.json')}
         runtime.update({'owner.txt':manage.OWNER.encode(),'ram_patch':self.helper.read_bytes(),'boot.sh':self.scripts['boot.sh'].read_bytes(),
                         'fs_util':self.fsutil.read_bytes(),'supervisor':self.supervisor.read_bytes(),'autostart.version':b'2\n',
-                        'vehicle.cksum':manage.checksums({str(firmware):firmware.read_bytes()}),'plugin.manifest.original':b'<manifest/>'})
-        plugins={n:b'x' for n in manage.PLUGIN_FILES};plugins['NbtBtAudioPatch.manifest']=b'<manifest/>'
+                        'vehicle.cksum':manage.checksums({str(firmware):firmware.read_bytes()}),'plugin.manifest.original':(HERE/'NbtBtAudioPatch.manifest').read_bytes()})
+        if mode:
+            runtime['features']=(mode+'\n').encode()
+            if mode=='mic':
+                runtime['plan.txt']=b'NBT_RAM_PATCH_V2\n'
+            if 'mic' in mode:
+                runtime['route.cksum']=runtime['vehicle.cksum']
+                runtime['route_iphone']=f"""#!/bin/sh
+echo started >> {self.root}/mic
+while test -f {self.p}/enabled; do sleep 0.02; done
+echo stopped >> {self.root}/mic
+exit 20
+""".encode()
+        plugins={n:(HERE/n).read_bytes() for n in manage.PLUGIN_FILES}
+        if legacy_menu:
+            plugins['NbtBtAudioPatch.xml']=plugins['NbtBtAudioPatch.xml'].replace(
+                b'applicationType="CarSharing"', b'applicationType="Multimedia"')
         runtime['package.cksum']=manage.checksums({**{str(self.p/n):v for n,v in runtime.items()},**{str(self.d/n):v for n,v in plugins.items()}})
         files={**{'runtime/'+n:v for n,v in runtime.items()},**{'plugin/'+n:v for n,v in plugins.items()}}
         for name,data in files.items():
@@ -130,6 +158,97 @@ esac
             time.sleep(.01)
         self.fail('condition timeout; calls='+repr(self.calls())+' log='+((self.r/'boot.log').read_text() if (self.r/'boot.log').exists() else 'absent'))
     def active(self,count=1):return self.calls().count('--apply-enabled-event')>=count and (self.lock/'ready').is_file()
+    def start_mode(self,mode):
+        self.staged(mode=mode)
+        result=self.run_script('remote_install.sh',self.stage)
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        return self.begin()
+
+    def change_mode(self,mode):
+        stage=self.ram/('nbt-ram-auto-update-'+mode.replace('+','-'))
+        stage.mkdir()
+        self.staged(stage,mode)
+        (stage/'previous.cksum').write_bytes((self.p/'package.cksum').read_bytes())
+        result=self.run_script('remote_update.sh',stage)
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        self.assertEqual((self.p/'features').read_text().strip(),mode)
+        return self.begin()
+
+    def mic_started(self,n=1):
+        p=self.root/'mic'
+        return p.exists() and p.read_text().count('started')>=n
+
+    def test_menu_upgrade_keeps_both_services_and_manifest(self):
+        # Exercise real package metadata and update scripts with simulated services.
+        self.staged(mode='audio+mic',legacy_menu=True)
+        result=self.run_script('remote_install.sh',self.stage)
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        xml=self.d/'NbtBtAudioPatch.xml'
+        manifest=self.d/'NbtBtAudioPatch.manifest'
+        old_manifest=manifest.read_bytes()
+        self.assertEqual(ET.parse(xml).find('pluginApp').get('applicationType'),'Multimedia')
+        self.begin()
+        self.wait(lambda:self.active() and self.mic_started())
+        self.change_mode('audio+mic')
+        self.wait(lambda:self.active(2) and self.mic_started(2))
+        self.assertEqual(manifest.read_bytes(),old_manifest)
+        self.assertEqual(ET.parse(manifest).findtext('config/autoStart'),'yes')
+        self.assertEqual(ET.parse(manifest).findtext('config/parameters/DescFile'),'{pluginDir}/'+xml.name)
+        apps=ET.parse(xml).findall('pluginApp')
+        self.assertEqual([app.get('applicationType') for app in apps],['CarSharing'])
+        self.assertIsNone(apps[0].find('.//entryButton'))
+        self.assertIsNone(apps[0].find('.//focusEvent'))
+        self.assertIsNotNone(apps[0].find('hmiStates/hmiState'))
+        self.assertTrue((self.p/'enabled').is_file())
+        self.assertFalse((self.p/'route.disabled').exists())
+
+    def test_mic_first_add_audio_and_remove_mic(self):
+        (self.root/'fail-check').touch()
+        self.start_mode('mic')
+        self.wait(self.mic_started)
+        self.assertEqual(self.calls(),[])
+        (self.root/'fail-check').unlink()
+        self.change_mode('audio+mic')
+        self.wait(lambda:self.active() and self.mic_started(2))
+        self.change_mode('audio')
+        self.wait(lambda:self.active(2))
+        self.assertFalse((self.p/'route_iphone').exists())
+        self.assertEqual((self.root/'mic').read_text().splitlines(),['started','stopped']*2)
+
+    def test_audio_first_no_playback_add_mic_and_remove_audio(self):
+        (self.root/'fail-check').touch()
+        (self.root/'unloaded').touch()
+        self.start_mode('audio')
+        self.wait(lambda:'--identity' in self.calls())
+        self.change_mode('audio+mic')
+        self.wait(self.mic_started)
+        self.assertNotIn('--apply-enabled-event',self.calls())
+        self.change_mode('mic')
+        self.wait(lambda:self.mic_started(2))
+        self.assertNotIn('--apply-enabled-event',self.calls())
+        result=self.run_script('remote_disable.sh',self.helper)
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        self.assertIn('DISABLED_NO_AUDIO_SESSION',result.stdout)
+
+    def test_no_music_rollback_without_prior_apply(self):
+        (self.root/'fail-check').touch()
+        (self.root/'unloaded').touch()
+        self.start_mode('audio')
+        self.wait(lambda:'--identity' in self.calls())
+        result=self.run_script('remote_disable.sh',self.helper)
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        self.assertIn('DISABLED_NO_AUDIO_SESSION',result.stdout)
+
+    def test_missing_mapping_never_hides_unconfirmed_restore(self):
+        (self.root/'fail-check').touch()
+        (self.root/'unloaded').touch()
+        self.start_mode('audio')
+        self.wait(lambda:'--identity' in self.calls())
+        (self.r/'patch.log').write_text('PATCH_ACTIVE_UNTIL_MANUAL_ROLLBACK\n')
+        result=self.run_script('remote_disable.sh',self.helper)
+        self.assertNotEqual(result.returncode,0)
+        self.assertIn('ROLLBACK_UNCONFIRMED',result.stdout)
+
     def test_native_lock_survives_exec_and_releases_on_exit(self):
         r=subprocess.run([str(self.supervisor),'--selftest'],capture_output=True,text=True,timeout=8)
         self.assertEqual(r.returncode,0,r.stderr);self.assertIn('SELFTEST_OK',r.stdout)
@@ -192,6 +311,21 @@ esac
         self.ready();(self.root/'guard-restore').touch()
         if hold:(self.root/'hold-guard').touch()
         self.begin();self.wait(lambda:self.active());(self.root/'stop').touch()
+    def test_sleep_reaps_writer_before_guardian_closes_pipe(self):
+        (self.root/'wait-for-reap').touch()
+        self.guardian_failure(hold=True)
+        self.wait(lambda:(self.root/'writer-reaped').exists())
+        self.assertTrue(self.lock.exists())
+        self.assertEqual(self.calls().count('--apply-enabled-event'),1)
+        (self.root/'fail-check').touch()
+        (self.root/'hold-guard').unlink()
+        self.wait(lambda:not self.lock.exists())
+        self.wait(lambda:'WAITING_FOR_MEDIA' in (self.r/'boot.log').read_text().splitlines())
+        self.assertEqual(self.calls().count('--apply-enabled-event'),1)
+        (self.root/'fail-check').unlink()
+        self.wait(lambda:self.active(2))
+        self.assertIn('SESSION_RESTORED_EVENT',(self.r/'patch.previous.log').read_text())
+        self.assertEqual(self.calls().count('--selftest'),2)
     def test_delayed_guardian_restore_retries_same_generation(self):
         self.guardian_failure(hold=True)
         self.wait(lambda:(self.root/'guard-pending').exists())

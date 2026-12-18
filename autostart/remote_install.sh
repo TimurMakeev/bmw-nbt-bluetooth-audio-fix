@@ -14,6 +14,7 @@ test -d "$BASE" || { echo PERSISTENT_ROOT_MISSING; exit 2; }
 for path in "$P" "$D" "$A" "$B"; do
     test ! -e "$path" && test ! -L "$path" || { echo "PATH_ALREADY_EXISTS $path"; exit 2; }
 done
+test ! -d /fs/ram3/nbt-ram-patch.lock || { echo ACTIVE_PATCH_LOCK; exit 2; }
 mkdir "$L" || { echo INSTALL_LOCK_PRESENT; exit 2; }
 trap '"$S/runtime/fs_util" rmdir "$L"' 0
 verify() {
@@ -35,6 +36,23 @@ for f in libNbtBtAudioPatch.so NbtBtAudioPatch.xml NbtBtAudioPatch_ALL_Texts.zip
     cp "$S/plugin/$f" "$B/$f"
     cmp -s "$S/plugin/$f" "$B/$f" || exit 3
 done
+# Legacy audio packages may have no component selector.
+if test -f "$S/runtime/features"; then
+    cp "$S/runtime/features" "$A/features"
+    cmp -s "$S/runtime/features" "$A/features" || exit 3
+    case "$(cat "$A/features")" in
+        audio) test ! -f "$S/runtime/route_iphone" || exit 3;;
+        mic|audio+mic) test -s "$S/runtime/route_iphone" && test -s "$S/runtime/route.cksum" || exit 3;;
+        *) exit 3;;
+    esac
+fi
+if test -f "$S/runtime/route_iphone" || test -f "$S/runtime/route.cksum"; then
+    for f in route_iphone route.cksum; do
+        cp "$S/runtime/$f" "$A/$f"
+        cmp -s "$S/runtime/$f" "$A/$f" || exit 3
+    done
+    chmod 700 "$A/route_iphone"
+fi
 chmod 700 "$A" "$A/ram_patch" "$A/fs_util" "$A/supervisor" "$A/boot.sh"
 chmod 755 "$B" "$B/libNbtBtAudioPatch.so"
 chmod 644 "$B/NbtBtAudioPatch.xml" "$B/NbtBtAudioPatch.manifest" "$B/NbtBtAudioPatch_ALL_Texts.zip" "$B/NbtBtAudioPatch_ALL_Images.zip"

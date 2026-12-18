@@ -2,11 +2,10 @@
 import json
 import re
 import shlex
-import time
 from pathlib import Path
 from autostart import manage as m
 
-RUNTIME_FILES = frozenset('owner.txt ram_patch fs_util supervisor autostart.version boot.sh plan.txt plan.json vehicle.cksum plugin.manifest.original installation.json'.split())
+RUNTIME_FILES = frozenset('features route_iphone route.cksum owner.txt ram_patch fs_util supervisor autostart.version boot.sh plan.txt plan.json vehicle.cksum plugin.manifest.original installation.json'.split())
 
 
 def manifest_entries(data):
@@ -49,7 +48,7 @@ def backup(session, out):
     return manifest,files
 
 
-def update(session,out,bundle):
+def update(session,out,bundle,*,route=None,selected=None):
     print('Сохраняю установленный комплект и состояние NBT до изменений.',flush=True)
     old_manifest,old = backup(session,out)
     for name,cmd in (
@@ -63,22 +62,39 @@ def update(session,out,bundle):
     m.status(session,out)
     (out/'status.log').rename(out/'before-status.log')
     originals=out/'originals';originals.mkdir()
-    # Session.pull writes origins next to its session data. Copy explicitly into
-    # the planner folder; package() validates all downloaded SHA-256 values.
-    for name in m.REMOTE_FILES:
-        data=session.pull(name);(originals/name).write_bytes(data)
-    (originals/'download-origins.txt').write_bytes((out/'download-origins.txt').read_bytes())
-    records=[m.timer_plan(m.unpack((originals/'NBTMediaMainApp').read_bytes())),m.audio_plan((originals/'libNmeAvrcp.so').read_bytes())]
-    m.write_plan(records,originals)
-    if old[m.P+'/plan.txt'] != (originals/'plan.txt').read_bytes():
-        raise RuntimeError('План установленного патча отличается от заново проверенного; автоматическая миграция запрещена')
-    paths=m.origins(originals)
-    expected_vehicle=m.checksums({paths[n]:(originals/n).read_bytes() for n in m.REMOTE_FILES})
-    # Order-independent, but require the very same two paths, checksums and sizes.
-    old_lines={tuple(x.split()) for x in old[m.P+'/vehicle.cksum'].splitlines()}
-    if old_lines != {tuple(x.split()) for x in expected_vehicle.splitlines()}:
-        raise RuntimeError('Штатные файлы или их пути изменились после исходной установки')
-    files,_=m.package(originals,records,out/'package',bundle)
+    old_mode=old.get(m.P+'/features', b'audio').strip()
+    if old_mode not in (b'audio', b'mic', b'audio+mic'):
+        raise RuntimeError('Неизвестный состав установленного пакета')
+    existing=[old.get(m.P+'/'+n) for n in ('route_iphone','route.cksum')]
+    if any(v is not None for v in existing) and not all(existing):
+        raise RuntimeError('Неполный комплект микрофона')
+    if selected is None:
+        if route is None and all(existing):
+            disabled = session.call('test -f '+m.P+'/route.disabled',check=False).returncode
+            if disabled not in (0, 1):
+                raise RuntimeError('Не удалось определить состояние микрофона. Обновление остановлено.')
+            if disabled == 1:
+                from autostart.features import microphone
+                route=microphone(session)
+        selected=({'audio'} if old_mode!=b'mic' else set()) | ({'mic'} if route else set())
+    if not selected or not selected <= {'audio','mic'} or ('mic' in selected) != (route is not None):
+        raise RuntimeError('Несогласованный состав пакета')
+    records=[]
+    if 'audio' in selected:
+        for name in m.REMOTE_FILES:
+            data=session.pull(name)
+            (originals/name).write_bytes(data)
+        (originals/'download-origins.txt').write_bytes((out/'download-origins.txt').read_bytes())
+        records=m.firmware_plan(originals)
+        m.write_plan(records,originals)
+        if old_mode!=b'mic':
+            if old[m.P+'/plan.txt'] != (originals/'plan.txt').read_bytes():
+                raise RuntimeError('План аудиопатча изменился. Автоматическая миграция запрещена.')
+            paths=m.origins(originals)
+            expected=m.checksums({paths[n]:(originals/n).read_bytes() for n in m.REMOTE_FILES})
+            if {tuple(x.split()) for x in old[m.P+'/vehicle.cksum'].splitlines()} != {tuple(x.split()) for x in expected.splitlines()}:
+                raise RuntimeError('Штатные файлы или их пути изменились после исходной установки')
+    files,_=m.package(originals,records,out/'package',bundle,route=route)
     session.call('umask 077; mkdir '+shlex.quote(session.remote)+' && mkdir '+shlex.quote(session.remote+'/runtime')+' '+shlex.quote(session.remote+'/plugin'))
     for name,data in files.items():m.upload_bytes(session,out,name,data)
     m.upload_bytes(session,out,'previous.cksum',old_manifest)
@@ -89,6 +105,8 @@ def update(session,out,bundle):
         ('new-helper-selftest.log',shlex.quote(session.remote+'/runtime/ram_patch')+' --selftest','SELFTEST_OK'),
     )
     for name,cmd,success in probes:
+        if name=='new-helper-selftest.log' and not records:
+            continue
         result=session.call(cmd,timeout=25,check=False);(out/name).write_bytes(result.stdout+result.stderr)
         if result.returncode or success.encode() not in result.stdout:
             raise RuntimeError('Самопроверка не пройдена: '+name+'. Старый комплект ещё не отключался.')
@@ -105,20 +123,8 @@ def update(session,out,bundle):
             raise RuntimeError('Сверка обновления не прошла; автозапуск отключён')
     remote_backup=m.P.rsplit('/',1)[0]+'/.NbtBtAudioPatch-backup-'+Path(session.remote).name
     (out/'update-receipt.json').write_text(json.dumps(dict(schema=2,backup=remote_backup,identity=session.identity,bundle=bundle,new_hmi_factory_tested=False),indent=2)+'\n',encoding='utf-8')
-    session.call(shlex.quote(m.P+'/supervisor')+' --start',timeout=10)
-    deadline=time.monotonic()+35
-    active=False
-    while time.monotonic()<deadline:
-        result=session.call('cat /fs/ram3/nbt-bt-autostart/state',check=False)
-        state=result.stdout.strip()
-        if state==b'PATCH_SESSION_RUNNING':
-            log=session.call('cat /fs/ram3/nbt-bt-autostart/patch.log',check=False).stdout
-            if b'PATCH_ACTIVE_UNTIL_MANUAL_ROLLBACK' in log and b'ALL_ORIGINAL_BYTES_RESTORED' not in log:
-                active=True;break
-        if any(word in state for word in (b'REFUSED',b'FAILED')):break
-        time.sleep(1)
+    m.start_services(session, bool(records), route is not None)
     m.status(session,out)
-    print('Обновление установлено. Резервная копия на NBT: '+remote_backup)
-    print('Новый RAM-сеанс подтверждён.' if active else 'RAM-сеанс пока не подтверждён: проверь status.log и выбранный источник Bluetooth.')
-    print('Новый плагин HMI загрузится после обычного перезапуска NBT. Эта команда ГУ не перезапускает.')
-    print('Полное отключение и откат RAM: python nbt.py autostart disable')
+    print('Обновление установлено. Резервная копия на NBT · '+remote_backup)
+    if old[m.D+'/NbtBtAudioPatch.xml'] != files['plugin/NbtBtAudioPatch.xml']:
+        print('Меню iDrive обновится при следующей полной загрузке NBT.')

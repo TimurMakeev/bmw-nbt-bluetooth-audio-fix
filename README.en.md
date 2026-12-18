@@ -1,20 +1,16 @@
 # BMW NBT Bluetooth Audio Fix
 
-[**Download ZIP for Windows and macOS**](https://github.com/TimurMakeev/bmw-nbt-bluetooth-audio-fix/archive/refs/heads/main.zip) · [Русский](README.md)
+[Русский](README.md) · [Windows and macOS instructions](docs/GUIDE.en.md)
 
-For voice messages and Reels over Bluetooth on **BMW NBT**. NBT EVO is unsupported.
+Two independent patches with automatic startup for standard **BMW NBT**. NBT EVO, CIC and MGU are unsupported.
 
-## Enable autostart
+| Menu item | Effect |
+| --- | --- |
+| **1. Поставить патч на звук** | Keeps Bluetooth audio available for voice messages and Reels while music is paused. Blocks automatic Play when a compatible timer is present. |
+| **2. Поставить патч на микрофон** | Routes the primary phone’s voice channel to the iPhone. This also affects regular phone calls, including where you hear the call. |
 
-You need a laptop and a **BMW ENET** cable (OBD-II to Ethernet). First launch requires internet access and [Python 3.10+](https://www.python.org/downloads/).
+While parked, connect ENET, open **`start.cmd`** on Windows or **`start.command`** on Mac and select your car. Verify the SSH key on first connection. Select an item and wait for the result. To install both, select each in either order.
 
-1. **Code the NBT.** Under **HU_NBT → 3000 HMI**, set `A4A`, `REMOTE_HMI` and `A4A_REMOTE_APPS` to `aktiv`. The program does not do this for you.
-2. Park the car, switch on the ignition, connect the laptop with the cable.
-3. **Extract the entire ZIP.** Open `start.cmd` on Windows or `start.command` on Mac. Check the VIN and press Enter. On first connection, [verify the key](docs/GUIDE.en.md#connect-enet).
-4. Select **«Поставить патч»** (install autostart). Confirm with `1` and Enter. Wait for **«УСТАНОВЛЕНО»** (installed). The patch starts the next time NBT boots.
+**Rollback** replaces Install in the same slot. Removing one keeps the other enabled. Removing both turns off autostart.
 
-**If installation is unavailable**, copy the “Отчёт для поддержки” support report. On a fresh NBT, the program checks the modules without asking for music or a voice message. The current autostart package requires a previously validated full patch.
-
-**Undo the patch.** Reconnect, select **«Откатить патч»** (disable autostart and roll back) and confirm. Keep the cable connected until the operation finishes.
-
-[Full guide](docs/GUIDE.en.md) · [Troubleshooting](docs/GUIDE.en.md#troubleshooting)
+No playback or manual test is required. The service waits for Bluetooth automatically. Startup after a reboot requires [plugin support in NBT](docs/GUIDE.en.md#autostart). The utility leaves FDL coding and firmware unchanged.

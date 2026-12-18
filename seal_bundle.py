@@ -18,6 +18,7 @@ autostart/boot.sh autostart/boot_plugin.cpp autostart/libNbtBtAudioPatch.so
 autostart/loader_check.c autostart/loader_check autostart/fs_util.c autostart/fs_util
 autostart/NbtBtAudioPatch.manifest autostart/NbtBtAudioPatch.xml
 autostart/NbtBtAudioPatch_ALL_Images.zip autostart/NbtBtAudioPatch_ALL_Texts.zip
+autostart/features.py autostart/route_iphone.c autostart/route.h autostart/multiple.h autostart/route_iphone
 autostart/manage.py autostart/update.py autostart/remote_install.sh autostart/remote_disable.sh
 autostart/remote_update.sh autostart/paths.h autostart/supervisor.c autostart/supervisor
 update-autostart.command'''.split()
@@ -26,8 +27,8 @@ update-autostart.command'''.split()
     (HERE/'payload-sha256.json').write_text(json.dumps(payload, indent=2)+'\n', encoding='utf-8', newline='\n')
     names.append('payload-sha256.json')
     manifest = dict(schema=1, files={n: digest(n) for n in sorted(names)},
-                    compatibility='Instruction signatures and live process checks, no firmware version allowlist',
-                    vehicle_validation='See docs/VALIDATION.md; a new vehicle must pass its own test')
+                    compatibility='Audio signatures and live checks. Microphone requires a matching phone stack.',
+                    vehicle_validation='See docs/VALIDATION.md; vehicle results are separate from installation checks')
     (HERE/'autostart/manifest.json').write_text(json.dumps(manifest, indent=2)+'\n', encoding='utf-8', newline='\n')
     print('Bundle sealed locally. This does not certify vehicle compatibility.')
 

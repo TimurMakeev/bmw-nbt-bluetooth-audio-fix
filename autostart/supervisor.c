@@ -31,6 +31,12 @@ static int take_lock(const char *path) {
  * a missing/malformed acknowledgement is never permission to apply again. */
 static int await_session(int fd,pid_t child,int *child_status) {
     char buf[32];ssize_t n,i;int phase=0,bad=0;pid_t got;
+    /* On QNX the guardian can still see the zombie writer as its parent
+     * until we reap it. Waiting for EOF first deadlocks its rollback.
+     * This private pipe carries at most two single bytes (A and R), so
+     * neither sender needs a reader to drain it before the writer exits.
+     * Reaping is NOT a restore acknowledgement. Still require A,R and EOF. */
+    do {got=waitpid(child,child_status,0);} while(got<0&&errno==EINTR);
     for(;;) {
         n=read(fd,buf,sizeof(buf));
         if(n<0&&errno==EINTR)continue;
@@ -42,19 +48,24 @@ static int await_session(int fd,pid_t child,int *child_status) {
         }
     }
     close(fd);
-    do {got=waitpid(child,child_status,0);} while(got<0&&errno==EINTR);
     return got==child&&!bad&&phase==2?0:2;
 }
 static int event_selftest(void) {
-    int fds[2],status,rc;pid_t child,guard;
+    int fds[2],status,rc;pid_t child,guard,writer;
     if(pipe(fds))return 2;
     child=fork();
     if(child<0){close(fds[0]);close(fds[1]);return 2;}
     if(!child) {
         close(fds[0]);
         if(write(fds[1],"A",1)!=1)_exit(2);
-        guard=fork();if(guard<0)_exit(2);
-        if(!guard){if(write(fds[1],"R",1)!=1)_exit(2);close(fds[1]);_exit(0);}
+        writer=getpid();guard=fork();if(guard<0)_exit(2);
+        if(!guard){
+            /* Probe the orphan handoff without touching the media service. */
+            alarm(4);
+            while(getppid()==writer)usleep(10000);
+            if(write(fds[1],"R",1)!=1)_exit(2);
+            close(fds[1]);_exit(0);
+        }
         close(fds[1]);_exit(137);
     }
     close(fds[1]);rc=await_session(fds[0],child,&status);

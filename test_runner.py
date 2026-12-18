@@ -18,22 +18,20 @@ class AudioFallbackTests(unittest.TestCase):
         self.files = {'NBTMediaMainApp': timer_image().replace(b'PlayStateMonitor', b'XlayStateMonitor'),
                       'libNmeAvrcp.so': audio_image(0xe9d9)}
 
-    def test_requires_explicit_consent(self):
-        for answer in ('0', '1'):
-            with patch('builtins.input', side_effect=['', answer]) as prompt:
-                records = run.plan_test(self.files, self.folder, 'both', False)
-            self.assertEqual(prompt.call_count, 2)
-            self.assertEqual([r['module'] for r in records], ['libNmeAvrcp.so'] if answer == '1' else [])
+    def test_known_audio_fallback_without_user_prompt(self):
+        with patch('builtins.input', side_effect=AssertionError('unexpected prompt')):
+            records = run.plan_test(self.files, self.folder, 'both', False)
+        self.assertEqual([r['module'] for r in records], ['libNmeAvrcp.so'])
 
     def test_check_and_timer_never_offer_audio(self):
-        with patch('run.confirm') as ask:
+        with patch('builtins.input') as ask:
             for mode, check in [('both', True), ('timer', False)]:
                 with self.assertRaises(MissingPlayStateMonitor):
                     run.plan_test(self.files, self.folder, mode, check)
             ask.assert_not_called()
 
     def test_other_failures_never_offer_audio(self):
-        with patch('run.confirm') as ask:
+        with patch('builtins.input') as ask:
             for app, lib in [(timer_image()+b'PlayStateMonitor\0', audio_image()),
                              (timer_image().replace(b'RequestPlay', b'RequestStop'), audio_image()),
                              (b'invalid', audio_image()),
@@ -44,7 +42,7 @@ class AudioFallbackTests(unittest.TestCase):
 
     def test_supported_plans_keep_selected_mode(self):
         self.files['NBTMediaMainApp'] = timer_image()
-        with patch('run.confirm') as ask:
+        with patch('builtins.input') as ask:
             for mode, count in [('both', 2), ('audio', 1), ('timer', 1)]:
                 self.assertEqual(len(run.plan_test(self.files, self.folder, mode, False)), count)
             ask.assert_not_called()
@@ -81,7 +79,7 @@ class LivePlanTests(unittest.TestCase):
 
     def test_ready_after_playback_starts(self):
         self.session.call.side_effect = [self.missing, self.ok]
-        with patch('run.confirm', return_value=True):
+        with patch('builtins.input', return_value=True):
             self.assertTrue(run.check_live_plan(self.session, self.folder, interactive=True))
         self.assertEqual(self.session.call.call_count, 2)
         self.assertEqual(self.session.call.call_args_list[0], self.session.call.call_args_list[1])
@@ -92,17 +90,17 @@ class LivePlanTests(unittest.TestCase):
         for interactive in (True, False):
             self.session.reset_mock()
             self.session.call.return_value = self.missing
-            with patch('run.confirm', return_value=True) as ask, self.assertRaisesRegex(RuntimeError, 'не нашла'):
+            with patch('builtins.input', return_value=True) as ask, self.assertRaisesRegex(RuntimeError, 'не нашла'):
                 run.check_live_plan(self.session, self.folder, interactive)
-            self.assertEqual(ask.call_count, int(interactive))
+            ask.assert_not_called()
             self.assertEqual(self.session.call.call_count, 2 if interactive else 1)
             self.session.log.assert_called_once_with('slog-preflight.txt', 'sloginfo')
 
-    def test_cancel_before_retry(self):
+    def test_missing_mapping_retries_without_user_prompt(self):
         self.session.call.return_value = self.missing
-        with patch('run.confirm', return_value=False):
-            self.assertFalse(run.check_live_plan(self.session, self.folder, interactive=True))
-        self.session.call.assert_called_once()
+        with patch('builtins.input', side_effect=AssertionError('unexpected prompt')), self.assertRaises(RuntimeError):
+            run.check_live_plan(self.session, self.folder, interactive=True)
+        self.assertEqual(self.session.call.call_count, 2)
 
     def test_unload_diagnostic_uses_latest_io_nme_module_event(self):
         slog = self.folder/'slog-preflight.txt'
@@ -124,7 +122,7 @@ class LivePlanTests(unittest.TestCase):
                        subprocess.CompletedProcess('check', 0, b'', b'')):
             self.session.reset_mock()
             self.session.call.return_value = result
-            with patch('run.confirm') as ask, self.assertRaisesRegex(RuntimeError, 'Проверка памяти'):
+            with patch('builtins.input') as ask, self.assertRaisesRegex(RuntimeError, 'Проверка памяти'):
                 run.check_live_plan(self.session, self.folder, interactive=True)
             ask.assert_not_called()
             self.session.call.assert_called_once()
