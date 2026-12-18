@@ -241,7 +241,8 @@ def status(session,out):
     r=session.call(cmd,check=False);(out/'status.log').write_bytes(r.stdout+r.stderr)
     print(r.stdout.decode(errors='replace'))
 
-def main(argv=None, settings=None, connected=None):
+def main(argv=None, settings=None, connected=None, restart_plan=None):
+    from autostart.restart import after_change
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('action',choices=['install','update','disable','status','prepare'])
     p.add_argument('--tested-session',type=Path,help='Папка успешного автомобильного RAM-теста')
@@ -249,10 +250,9 @@ def main(argv=None, settings=None, connected=None):
     DATA.mkdir(mode=0o700,exist_ok=True)
     if a.action=='install' and a.tested_session is None:
         from autostart.features import apply
-        if connected is not None:
-            return apply(connected,'install','audio')
-        with operation_session(DATA,settings) as session:
-            return apply(session,'install','audio')
+        with operation_session(DATA,settings,connected) as session:
+            after = apply(session,'install','audio')
+            return after_change(session, 'install', 'audio', after, restart_plan)
     folder=records=None
     if a.action in ('install','prepare'):folder,records=tested_session(a.tested_session)
     out=Path(tempfile.mkdtemp(prefix=datetime.now().strftime('auto-'+a.action+'-%Y%m%d-%H%M%S-'),dir=DATA))
@@ -266,6 +266,14 @@ def main(argv=None, settings=None, connected=None):
                 update(s,out,bundle)
             elif a.action=='disable':disable(s,out)
             else:status(s,out)
+            if a.action in ('install', 'update'):
+                from patch_state import components
+                after = components(s)
+                if not after.enabled or not after.autostart or after.blocked:
+                    raise RuntimeError('Не удалось подтвердить автозапуск после записи.')
+                after_change(s, a.action, 'audio', after, restart_plan)
+            elif a.action == 'disable' and restart_plan is not None:
+                restart_plan.cancel()
         finally:
             print('Журналы: '+str(out))
 if __name__=='__main__':

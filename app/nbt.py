@@ -15,7 +15,7 @@ from patch_state import components
 from ssh_transport import SessionLost
 import ssh_setup
 import verify_bundle
-from autostart import features, manage
+from autostart import features, manage, restart
 from host import DATA, Settings, adapters
 
 
@@ -38,13 +38,13 @@ def parser():
         'pair': 'Проверить и сохранить SSH-ключ своей NBT',
         'check': 'Проверить совместимость без патча медиапроцессов',
         'test': 'Временный аудиопатч с диагностикой',
-        'install': 'Установить звук или микрофон с автозапуском',
+        'install': 'Установить патч на стоянке и сразу перезапустить NBT',
         'rollback': 'Откатить выбранный патч. Без параметров — прежний временный сеанс',
         'status': 'Прочитать статус, процессы и журналы автозапуска',
         'logs': 'Скачать диагностические журналы',
         'download': 'Скачать два штатных медиамодуля для локального анализа',
         'config': 'Показать настройки или сохранить переданные параметры',
-        'autostart': 'Установка, обновление, отключение или подготовка автозапуска',
+        'autostart': 'Установка и обновление с перезапуском NBT, отключение или подготовка автозапуска',
     }
     for name, description in descriptions.items():
         child = commands.add_parser(name, help=description, description=description)
@@ -129,7 +129,7 @@ def collect(settings, modules=False):
         print('Сохранено локально: '+str(folder))
 
 
-def dispatch(args, settings):
+def dispatch(args, settings, restart_plan=None):
     command = args.command or 'menu'
     if command == 'menu':
         return menu(settings)
@@ -153,9 +153,9 @@ def dispatch(args, settings):
     if command == 'pair':
         return ssh_setup.main(settings)
     if command == 'install' or (command == 'rollback' and args.component):
-        return component_command(settings, command, args.component)
+        return component_command(settings, command, args.component, restart_plan)
     if command == 'autostart' and args.action == 'install' and not args.tested_session:
-        return component_command(settings, 'install', 'audio')
+        return component_command(settings, 'install', 'audio', restart_plan)
     if command in ('check', 'test', 'rollback'):
         options = ['--rollback'] if command == 'rollback' else ['--mode', args.mode]
         if command == 'check':
@@ -168,7 +168,7 @@ def dispatch(args, settings):
         options = ['status'] if command == 'status' else [args.action]
         if command == 'autostart' and args.tested_session:
             options += ['--tested-session', str(args.tested_session)]
-        return manage.main(options, settings=settings)
+        return manage.main(options, settings=settings, restart_plan=restart_plan)
     if command in ('logs', 'download'):
         return collect(settings, modules=command == 'download')
     raise ValueError('Неизвестная команда')
@@ -206,46 +206,57 @@ def configure(settings):
 
 
 def advanced(settings):
+    plan = restart.RestartPlan()
     while True:
         print('\nNBT Bluetooth Audio Fix — Windows / macOS')
         show_settings(settings)
         for index, (title, _) in enumerate(MENU, 1):
             print(f'{index:2}. {title}')
-        print(f'{len(MENU)+1}. Настройки подключения\n 0. Выход (уже запущенный патч продолжит работать)')
+        print(f'{len(MENU)+1}. Настройки подключения')
+        print(' 0. Выйти и перезапустить NBT' if plan.pending else ' 0. Выход')
+        print('Установка только на стоянке. После установки выход по 0 перезапустит NBT.')
         try:
             choice = input('\nВыберите действие: ').strip()
             if choice == '0':
+                plan.finish()
                 return
             if choice == str(len(MENU)+1):
+                plan.cancel()
                 settings = configure(settings)
                 continue
             if not choice.isdigit() or not 1 <= int(choice) <= len(MENU):
                 print('Введите номер из меню.')
                 continue
             args = parser().parse_args(MENU[int(choice)-1][1])
-            dispatch(args, settings)
+            dispatch(args, settings, plan)
+        except restart.RestartError:
+            raise
         except EOFError:
             return
         except KeyboardInterrupt:
+            plan.cancel()
             print('\nОперация прервана. Уже применённый патч не отменён; используйте откат или отключение автозапуска.')
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+            plan.cancel()
             print('\nОшибка: '+str(exc))
 
 
 ERRORS = (OSError, ValueError, RuntimeError, subprocess.SubprocessError)
 
 
-def component_command(settings, action, component):
+def component_command(settings, action, component, restart_plan=None):
     cars = enet.scan(settings)
     if len(cars) != 1:
         raise RuntimeError('Нужен один автомобиль ENET. Для выбора машины используйте меню.')
     DATA.mkdir(mode=0o700, exist_ok=True)
     with run.Session(DATA, settings=settings) as session:
         session.connect(first_use=True, vehicle=cars[0])
-        features.apply(session, action, component)
+        after = features.apply(session, action, component)
+        restart.after_change(session, action, component, after, restart_plan)
 
 
 def vehicle_menu(session):
+    plan = restart.RestartPlan()
     while True:
         try:
             state = components(session)
@@ -254,7 +265,7 @@ def vehicle_menu(session):
             state = components(session)
         print('\n'+session.vehicle.label()+' · NBT '+session.identity['host'])
         print(state.message)
-        print('Установка с автозапуском · только на стоянке')
+        print('Установка только на стоянке. После установки выход по 0 перезапустит NBT.')
         actions = {}
         for index, (key, name) in enumerate(features.LABEL.items(), 1):
             installed = key in state.enabled
@@ -265,8 +276,10 @@ def vehicle_menu(session):
                 actions[str(index)] = ('rollback' if installed else 'install', key)
             print(f'  {index}. {label}')
         print('     Патч микрофона переводит и звонки на основной iPhone.')
-        choice = input('Действие (0 — выход): ').strip()
+        prompt = 'Действие (0 — выйти и перезапустить NBT): ' if plan.pending else 'Действие (0 — выход): '
+        choice = input(prompt).strip()
         if choice == '0':
+            plan.finish(session)
             return choice
         if not session.transport.is_authenticated():
             session.reconnect()
@@ -274,11 +287,15 @@ def vehicle_menu(session):
         if choice not in actions:
             continue
         try:
-            features.apply(session, *actions[choice], expected=state.config)
+            action, component = actions[choice]
+            after = features.apply(session, action, component, expected=state.config)
+            plan.record(session, action, component, after)
         except SessionLost:
+            plan.cancel()
             print('Связь прервалась. Обновляю статус без повтора действия.')
             session.reconnect()
         except ERRORS as exc:
+            plan.cancel()
             print('Операция не подтверждена. '+str(exc))
 
 
@@ -306,6 +323,10 @@ def menu(settings):
             choice = input('Enter — повторить поиск · 0 — выход: ').strip().lower()
             if choice == '0':
                 return
+        except restart.RestartError:
+            # Do not reconnect after an unconfirmed restart. The Windows launcher
+            # keeps the error visible when the process exits with a failure.
+            raise
         except ERRORS as exc:
             print('Ошибка: '+str(exc))
             if input('Enter — новый поиск · 0 — выход: ').strip() == '0':

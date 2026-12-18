@@ -116,7 +116,7 @@ esac
         self.tmp.cleanup()
     def run_script(self,name,*args):
         return subprocess.run(['/bin/sh',str(self.scripts[name]),*map(str,args)],capture_output=True,text=True,timeout=8,env=self.env)
-    def staged(self,stage=None,mode=None,*,legacy_menu=False):
+    def staged(self,stage=None,mode=None,*,legacy_menu=None):
         stage=stage or self.stage
         firmware=self.root/'firmware';firmware.write_bytes(b'original firmware')
         runtime={n:b'x' for n in ('plan.txt','plan.json','installation.json')}
@@ -138,7 +138,7 @@ exit 20
         plugins={n:(HERE/n).read_bytes() for n in manage.PLUGIN_FILES}
         if legacy_menu:
             plugins['NbtBtAudioPatch.xml']=plugins['NbtBtAudioPatch.xml'].replace(
-                b'applicationType="CarSharing"', b'applicationType="Multimedia"')
+                b'applicationType="TerminalUI"', f'applicationType="{legacy_menu}"'.encode())
         runtime['package.cksum']=manage.checksums({**{str(self.p/n):v for n,v in runtime.items()},**{str(self.d/n):v for n,v in plugins.items()}})
         files={**{'runtime/'+n:v for n,v in runtime.items()},**{'plugin/'+n:v for n,v in plugins.items()}}
         for name,data in files.items():
@@ -178,15 +178,21 @@ exit 20
         p=self.root/'mic'
         return p.exists() and p.read_text().count('started')>=n
 
-    def test_menu_upgrade_keeps_both_services_and_manifest(self):
+    def test_multimedia_upgrade_keeps_both_services_and_manifest(self):
+        self.check_menu_upgrade('Multimedia')
+
+    def test_settings_upgrade_keeps_both_services_and_manifest(self):
+        self.check_menu_upgrade('CarSharing')
+
+    def check_menu_upgrade(self, previous):
         # Exercise real package metadata and update scripts with simulated services.
-        self.staged(mode='audio+mic',legacy_menu=True)
+        self.staged(mode='audio+mic',legacy_menu=previous)
         result=self.run_script('remote_install.sh',self.stage)
         self.assertEqual(result.returncode,0,result.stdout+result.stderr)
         xml=self.d/'NbtBtAudioPatch.xml'
         manifest=self.d/'NbtBtAudioPatch.manifest'
         old_manifest=manifest.read_bytes()
-        self.assertEqual(ET.parse(xml).find('pluginApp').get('applicationType'),'Multimedia')
+        self.assertEqual(ET.parse(xml).find('pluginApp').get('applicationType'),previous)
         self.begin()
         self.wait(lambda:self.active() and self.mic_started())
         self.change_mode('audio+mic')
@@ -195,7 +201,7 @@ exit 20
         self.assertEqual(ET.parse(manifest).findtext('config/autoStart'),'yes')
         self.assertEqual(ET.parse(manifest).findtext('config/parameters/DescFile'),'{pluginDir}/'+xml.name)
         apps=ET.parse(xml).findall('pluginApp')
-        self.assertEqual([app.get('applicationType') for app in apps],['CarSharing'])
+        self.assertEqual([app.get('applicationType') for app in apps],['TerminalUI'])
         self.assertIsNone(apps[0].find('.//entryButton'))
         self.assertIsNone(apps[0].find('.//focusEvent'))
         self.assertIsNotNone(apps[0].find('hmiStates/hmiState'))

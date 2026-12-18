@@ -1,9 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- NBT generates a Multimedia row even without entryButton. Application 16
-     has no menu slot on cars without the optional CarSharing coding.
-     Keep one valid state for the HMI loader. Startup is in the manifest. -->
+<!-- NBT creates rows for Multimedia and CarSharing even without entryButton.
+     Keep a valid state for the HMI loader. Startup is in the manifest. -->
 <pluginApps>
-  <pluginApp applicationType="CarSharing" applicationWeight="200" text="Bluetooth Audio">
+  <pluginApp applicationType="TerminalUI" applicationWeight="200" text="Bluetooth Audio">
     <actions/>
     <models><textIdModel id="3" textId="1" preinst="false"/></models>
     <events/>

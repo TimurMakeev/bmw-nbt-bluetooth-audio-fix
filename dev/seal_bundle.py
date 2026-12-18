@@ -19,7 +19,7 @@ autostart/boot.sh autostart/boot_plugin.cpp autostart/libNbtBtAudioPatch.so
 autostart/loader_check.c autostart/loader_check autostart/fs_util.c autostart/fs_util
 autostart/NbtBtAudioPatch.manifest autostart/NbtBtAudioPatch.xml
 autostart/NbtBtAudioPatch_ALL_Images.zip autostart/NbtBtAudioPatch_ALL_Texts.zip
-autostart/features.py autostart/route_iphone.c autostart/route.h autostart/multiple.h autostart/route_iphone
+autostart/features.py autostart/restart.py autostart/route_iphone.c autostart/route.h autostart/multiple.h autostart/route_iphone
 autostart/manage.py autostart/update.py autostart/remote_install.sh autostart/remote_disable.sh
 autostart/remote_update.sh autostart/paths.h autostart/supervisor.c autostart/supervisor
 commands/update-autostart.command'''.split()

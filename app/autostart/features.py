@@ -78,3 +78,4 @@ def apply(session, action, component, expected=None):
         print('Журнал · '+str(out))
         raise
     print('Патч установлен. Автозапуск включён.' if action == 'install' else 'Патч отключён. Автозапуск для него снят.')
+    return after

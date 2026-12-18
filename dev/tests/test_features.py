@@ -38,7 +38,7 @@ class ComponentTests(unittest.TestCase):
                     patch.object(f.m,'firmware_plan',return_value=['record']), \
                     patch.object(f.m,'install') as install, patch.object(f.m,'disable') as disable, \
                     patch.object(f.update,'update') as update:
-                f.apply(self.session,change,key)
+                self.assertEqual(f.apply(self.session,change,key), views[1])
                 self.assertEqual((install.called,update.called,disable.called),
                                  tuple(op==operation for op in ('install','update','disable')))
                 self.assertEqual(route.called,'mic' in after)

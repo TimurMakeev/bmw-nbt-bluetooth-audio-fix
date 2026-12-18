@@ -496,7 +496,7 @@ class DiscoveryAndMenuTests(unittest.TestCase):
 
     def test_enter_selects_and_reuses_one_verified_session_for_action(self):
         with patch('enet.scan', return_value=[CAR]), patch('nbt.run.Session') as factory, \
-                patch('nbt.manage.audit_bundle'), patch('nbt.features.apply') as action, \
+                patch('nbt.manage.audit_bundle'), patch('nbt.features.apply', return_value=None) as action, \
                 patch('builtins.input', side_effect=['', '1', '0']):
             session = factory.return_value.__enter__.return_value
             session.vehicle = CAR
@@ -524,7 +524,7 @@ class DiscoveryAndMenuTests(unittest.TestCase):
             view = state.Components('ok', frozenset(enabled), bool(enabled))
             with self.subTest(action=action), patch('nbt.components', return_value=view), \
                     patch('builtins.input', side_effect=[answers,'0']) as ask, \
-                    patch('nbt.features.apply') as apply, contextlib.redirect_stdout(io.StringIO()) as out:
+                    patch('nbt.features.apply', return_value=None) as apply, contextlib.redirect_stdout(io.StringIO()) as out:
                 self.assertEqual(nbt.vehicle_menu(session), '0')
                 self.assertEqual(ask.call_count, 2)
                 self.assertIn(label, out.getvalue())
