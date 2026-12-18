@@ -2,22 +2,22 @@
 setlocal
 set PYTHONUTF8=1
 cd /d "%~dp0" || goto incomplete
-if not exist "bootstrap.py" goto incomplete
-if not exist "autostart\manifest.json" goto incomplete
+if not exist "app\bootstrap.py" goto incomplete
+if not exist "app\autostart\manifest.json" goto incomplete
 if exist ".venv\Scripts\python.exe" goto local
 py -3 -V >nul 2>&1
 if errorlevel 1 goto system
-py -3 bootstrap.py %*
+py -3 app\bootstrap.py %*
 goto done
 
 :local
-".venv\Scripts\python.exe" bootstrap.py %*
+".venv\Scripts\python.exe" app\bootstrap.py %*
 goto done
 
 :system
 python -V >nul 2>&1
 if errorlevel 1 goto missing
-python bootstrap.py %*
+python app\bootstrap.py %*
 goto done
 
 :incomplete

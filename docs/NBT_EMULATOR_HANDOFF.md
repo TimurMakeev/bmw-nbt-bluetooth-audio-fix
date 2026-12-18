@@ -41,8 +41,8 @@ git switch fix/autostart-v2-emulator-validation
 В Windows проверьте комплект следующими командами.
 
 ```text
-py -3.12 bootstrap.py --setup-only
-.venv\Scripts\python.exe verify_bundle.py
+py -3.12 app\bootstrap.py --setup-only
+.venv\Scripts\python.exe app\verify_bundle.py
 ```
 
 Для macOS: `./start.command --setup-only`. Это локальная подготовка, без
@@ -90,12 +90,12 @@ SSH-ключи и пароли в этот PR не входят. Для срав
 
 | Файл | Назначение |
 | --- | --- |
-| `autostart/boot_plugin.cpp`, `libNbtBtAudioPatch.so` | `create` без файлового I/O и `spawn`; один detached worker, закрепление загруженного образа через NOLOAD/NODELETE; `destroy` без join |
-| `autostart/supervisor.c`, `supervisor` | Отдельный процесс; блокировка `fcntl` принадлежит shell после `exec` и снимается ОС при его завершении |
-| `autostart/boot.sh` | Ожидание стабильных PID/start_time/адресов, повторный запуск после чистого завершения сеанса, запрет записи при незавершённом откате |
-| `ram_patch.c`, `ram_patch.experimental` | Чтение идентификаторов процессов и контроль участков во время работы; прежние проверки и механизм записи/отката сохранены |
-| `autostart/update.py`, `remote_update.sh` | Резервная копия, сверка исходного плана, остановка старого сеанса, проверка оригинальной памяти, замена каталогов с восстановлением отключённой старой версии при ошибке |
-| `autostart/loader_check` | Изолированная проверка загрузки/символов и NOLOAD/NODELETE; factory не вызывается |
+| `app/autostart/boot_plugin.cpp`, `libNbtBtAudioPatch.so` | `create` без файлового I/O и `spawn`; один detached worker, закрепление загруженного образа через NOLOAD/NODELETE; `destroy` без join |
+| `app/autostart/supervisor.c`, `supervisor` | Отдельный процесс; блокировка `fcntl` принадлежит shell после `exec` и снимается ОС при его завершении |
+| `app/autostart/boot.sh` | Ожидание стабильных PID/start_time/адресов, повторный запуск после чистого завершения сеанса, запрет записи при незавершённом откате |
+| `app/ram_patch.c`, `app/ram_patch.experimental` | Чтение идентификаторов процессов и контроль участков во время работы; прежние проверки и механизм записи/отката сохранены |
+| `app/autostart/update.py`, `remote_update.sh` | Резервная копия, сверка исходного плана, остановка старого сеанса, проверка оригинальной памяти, замена каталогов с восстановлением отключённой старой версии при ошибке |
+| `app/autostart/loader_check` | Изолированная проверка загрузки/символов и NOLOAD/NODELETE; factory не вызывается |
 
 Локально на macOS пройдены **42 проверки автозапуска и 38 прочих тестов**.
 HMI-тест использует подменённые BMW-конструкторы и `spawn`. Самая важная новая

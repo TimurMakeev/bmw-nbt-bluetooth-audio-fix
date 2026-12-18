@@ -11,10 +11,10 @@
 и включите музыку. В каталоге проекта:
 
 ```bash
-python bootstrap.py autostart update
+python app/bootstrap.py autostart update
 ```
 
-macOS: `./update-autostart.command`. Windows: `start.cmd autostart update`.
+macOS: `./start.command autostart update`. Windows: `start.cmd autostart update`.
 Программа при необходимости открывает SSH через ENET и автоматически входит под root на порту 22. Ключ SSH должен быть ранее проверен
 через `pair`; изменившийся ключ не принимается автоматически.
 
@@ -103,8 +103,8 @@ HMI не заменяет закреплённый в памяти образ �
 ## Статус и отключение
 
 ```bash
-python bootstrap.py status
-python bootstrap.py autostart disable
+python app/bootstrap.py status
+python app/bootstrap.py autostart disable
 ```
 
 | Состояние | Значение |

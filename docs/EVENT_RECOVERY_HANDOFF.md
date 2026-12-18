@@ -1,7 +1,7 @@
 # Событийное восстановление: следующий тест на NBT
 
-11 декабря 2026 года подготовлены и пересобраны `ram_patch.experimental`
-и `autostart/supervisor`, обновлён `autostart/boot.sh`. Бинарный HMI-плагин
+11 декабря 2026 года подготовлены и пересобраны `app/ram_patch.experimental`
+и `app/autostart/supervisor`, обновлён `app/autostart/boot.sh`. Бинарный HMI-плагин
 и инструкции самого аудиопатча не менялись.
 
 ## Состояние машины

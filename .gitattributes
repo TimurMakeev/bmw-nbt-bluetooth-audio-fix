@@ -2,9 +2,9 @@
 *.experimental binary
 *.so binary
 *.zip binary
-autostart/fs_util binary
-autostart/loader_check binary
-resources/*.bin binary
+app/autostart/fs_util binary
+app/autostart/loader_check binary
+app/resources/*.bin binary
 
-autostart/route_iphone binary
-autostart/supervisor binary
+app/autostart/route_iphone binary
+app/autostart/supervisor binary
