@@ -208,6 +208,11 @@ exit 20
         self.assertTrue((self.p/'enabled').is_file())
         self.assertFalse((self.p/'route.disabled').exists())
 
+        # The simulated microphone can outlive the supervisor. Wait for its
+        # final log write before TemporaryDirectory removes the test files.
+        (self.p/'enabled').unlink()
+        self.wait(lambda:(self.root/'mic').read_text().splitlines()==['started','stopped']*2)
+
     def test_mic_first_add_audio_and_remove_mic(self):
         (self.root/'fail-check').touch()
         self.start_mode('mic')
